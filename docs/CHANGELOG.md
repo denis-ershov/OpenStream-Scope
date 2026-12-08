@@ -2,6 +2,23 @@
 
 Все значимые изменения проекта фиксируются в этом файле.
 
+## [0.1.0-dev] — 2026-12-08 (Task 3)
+
+### Изолированный движок анализа DOM и навигации по дереву
+
+- **Изменённые и созданные файлы:**
+  - `src/core/dom/inspector.ts`
+  - `tests/core/inspector.test.ts`
+  - `docs/ARCHITECTURE.md`, `docs/CHANGELOG.md`
+- **Описание изменений:**
+  - Реализован модуль `src/core/dom/inspector.ts` без зависимостей от `chrome.*` / `browser.*` и без мутации DOM.
+  - Добавлена константа `SCOPE_HOST_ATTR = 'data-openstream-scope-root'` и функция `isScopeInternalElement` с обходом через `closest` и `getRootNode()` (включая вложенные Shadow DOM).
+  - Реализована адресация узлов `getElementNodePath` и безопасное разрешение `resolveElementByPath` (проверка границ, валидности индексов и защита от доступа ко внутреннему UI расширения).
+  - Реализованы `inspectElement` (корректная работа с `<svg>` через `getAttribute('class')`, нормализация и обрезка `textPreview` до 120 символов + `…`, `selectorHint`, исключение внутреннего хоста из `childCount`, `textPreview` и `pathIndex`), `getDomAncestors` и `getDomTreeAround` (ограничение глубины и числа узлов с гарантированным включением выбранного узла).
+  - Добавлено 18 unit-тестов в `tests/core/inspector.test.ts`.
+- **Обоснование:** чистое тестируемое ядро инспекции и навигации по DOM для последующих модулей генерации селекторов, экстракторов и Content Script.
+- **Миграции / Breaking changes / Откат:** миграции не требуются; откат через `git revert` соответствующего коммита.
+
 ## [0.1.0-dev] — 2026-12-08 (Task 2)
 
 ### Доменные типы, протокол сообщений и строгая валидация JSON-схем
