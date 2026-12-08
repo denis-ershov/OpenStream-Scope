@@ -206,6 +206,13 @@ export function App() {
             <div hidden={bridge.activeMode !== 'discover'}>
               <DiscoverTab
                 selection={bridge.selection}
+                pattern={bridge.pattern}
+                patternPickerActive={bridge.pickerActive && bridge.pickerMode === 'multi'}
+                onStartPatternPicker={() => void bridge.startPatternPicker()}
+                onStopPatternPicker={() => void bridge.stopPatternPicker()}
+                onRemovePatternSample={(nodePath) => void bridge.removePatternSample(nodePath)}
+                onClearPatternSamples={() => void bridge.clearPatternSamples()}
+                onApplyPatternCandidate={bridge.applyPatternCandidate}
                 onDiscover={bridge.discoverInSelection}
                 onHoverByPath={(nodePath) => void bridge.hoverByPath(nodePath)}
                 onCreateRule={handleCreateRuleFromDiscover}

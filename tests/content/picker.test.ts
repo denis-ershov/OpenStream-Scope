@@ -215,6 +215,31 @@ describe('ElementPicker', () => {
 
     picker.stop();
   });
+
+  it('в режиме multi (START_PATTERN_PICKER) не останавливается после клика и находит все совпадения по паттерну', () => {
+    document.body.innerHTML = `
+      <section id="feed">
+        <article class="item-card"><a class="item-link" href="https://example.com/1">Один</a></article>
+        <article class="item-card"><a class="item-link" href="https://example.com/2">Два</a></article>
+        <article class="item-card"><a class="item-link" href="https://example.com/3">Три</a></article>
+      </section>
+    `;
+
+    const onMultiSelect = vi.fn();
+    const picker = new ElementPicker(overlay, { onMultiSelect }, document);
+    picker.start('multi');
+
+    const links = Array.from(document.querySelectorAll('.item-link'));
+    links[0]!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(picker.isActive()).toBe(true);
+    expect(onMultiSelect).toHaveBeenCalledTimes(1);
+
+    links[1]!.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+    expect(picker.isActive()).toBe(true);
+    expect(onMultiSelect).toHaveBeenCalledTimes(2);
+
+    picker.stop();
+  });
 });
 
 describe('Content Script: buildInspectPayload и initContentScript', () => {
@@ -291,12 +316,22 @@ describe('Content Script: buildInspectPayload и initContentScript', () => {
     expect(ping.ret).toBe(true);
     expect(ping.response).toEqual({
       ok: true,
-      data: { ready: true, pickerActive: false, floatingPanelOpen: false },
+      data: {
+        ready: true,
+        pickerActive: false,
+        pickerMode: 'single',
+        floatingPanelOpen: false,
+        pattern: null,
+      },
     });
 
     const start = dispatchRuntimeMessage({ type: 'START_PICKER' });
-    expect(start.response).toEqual({ ok: true, data: { active: true } });
-    expect(sendMessageMock).toHaveBeenCalledWith({ type: 'PICKER_STATE_CHANGED', active: true });
+    expect(start.response).toEqual({ ok: true, data: { active: true, mode: 'single' } });
+    expect(sendMessageMock).toHaveBeenCalledWith({
+      type: 'PICKER_STATE_CHANGED',
+      active: true,
+      mode: 'single',
+    });
 
     const link = document.querySelector('.link')!;
     link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));

@@ -1,4 +1,8 @@
 import {
+  discoverPatternFromSamples,
+  evaluatePatternSelector,
+} from '../core/discovery/pattern-matcher';
+import {
   getDomAncestors,
   getDomTreeAround,
   getElementNodePath,
@@ -14,6 +18,7 @@ import { extBrowser } from '../shared/browser';
 import type {
   DiscoverPayload,
   InspectPayload,
+  PatternMatchPayload,
   RulePreviewResult,
   ScopeMessage,
   ScopeResponse,
@@ -138,18 +143,56 @@ export function initContentScript(): void {
   const overlay = new ScopeOverlay(document, window);
   let selectedElement: Element | null = null;
   let picker: ElementPicker | null = null;
+  let patternSamples: Element[] = [];
+  let lastPatternPayload: PatternMatchPayload | null = null;
+
+  const recomputePattern = (): PatternMatchPayload | null => {
+    patternSamples = patternSamples.filter((el) => el.isConnected);
+    if (patternSamples.length === 0) {
+      lastPatternPayload = null;
+      overlay.setMatchedTargets([]);
+      overlay.setSelectedTarget(null);
+      void sendRuntimeNotification({ type: 'PATTERN_UPDATED', payload: null });
+      return null;
+    }
+
+    const result = discoverPatternFromSamples(patternSamples, document, {
+      baseUrl: window.location.href,
+    });
+    if (!result.ok) {
+      lastPatternPayload = null;
+      overlay.setMatchedTargets(patternSamples);
+      void sendRuntimeNotification({ type: 'PATTERN_UPDATED', payload: null });
+      return null;
+    }
+
+    lastPatternPayload = result.payload;
+    overlay.mount();
+    overlay.setMatchedTargets(result.matchedElements);
+    overlay.setSelectedTarget(patternSamples[patternSamples.length - 1] ?? null);
+    void sendRuntimeNotification({ type: 'PATTERN_UPDATED', payload: result.payload });
+    return result.payload;
+  };
 
   const startPickerFlow = (): void => {
     overlay.mount();
-    picker?.start();
+    picker?.start('single');
     floatingPanel.setPickerActive(true);
-    void sendRuntimeNotification({ type: 'PICKER_STATE_CHANGED', active: true });
+    void sendRuntimeNotification({ type: 'PICKER_STATE_CHANGED', active: true, mode: 'single' });
+  };
+
+  const startPatternPickerFlow = (): void => {
+    overlay.mount();
+    picker?.start('multi');
+    floatingPanel.setPickerActive(true);
+    void sendRuntimeNotification({ type: 'PICKER_STATE_CHANGED', active: true, mode: 'multi' });
   };
 
   const stopPickerFlow = (): void => {
+    const mode = picker?.getMode() ?? 'single';
     picker?.stop();
     floatingPanel.setPickerActive(false);
-    void sendRuntimeNotification({ type: 'PICKER_STATE_CHANGED', active: false });
+    void sendRuntimeNotification({ type: 'PICKER_STATE_CHANGED', active: false, mode });
   };
 
   const floatingPanel = new FloatingPanel(
@@ -184,11 +227,21 @@ export function initContentScript(): void {
         floatingPanel.setPickerActive(false);
         floatingPanel.updateSelection(payload);
         void sendRuntimeNotification({ type: 'ELEMENT_SELECTED', payload });
-        void sendRuntimeNotification({ type: 'PICKER_STATE_CHANGED', active: false });
+        void sendRuntimeNotification({ type: 'PICKER_STATE_CHANGED', active: false, mode: 'single' });
+      },
+      onMultiSelect: (el) => {
+        const existingIndex = patternSamples.indexOf(el);
+        if (existingIndex >= 0) {
+          patternSamples.splice(existingIndex, 1);
+        } else {
+          patternSamples.push(el);
+        }
+        recomputePattern();
       },
       onCancel: () => {
+        const mode = picker?.getMode() ?? 'single';
         floatingPanel.setPickerActive(false);
-        void sendRuntimeNotification({ type: 'PICKER_STATE_CHANGED', active: false });
+        void sendRuntimeNotification({ type: 'PICKER_STATE_CHANGED', active: false, mode });
       },
     },
     document,
@@ -223,7 +276,9 @@ export function initContentScript(): void {
             data: {
               ready: true,
               pickerActive: picker?.isActive() ?? false,
+              pickerMode: picker?.getMode() ?? 'single',
               floatingPanelOpen: floatingPanel.isOpen(),
+              pattern: lastPatternPayload,
             },
           });
           return true;
@@ -231,13 +286,63 @@ export function initContentScript(): void {
 
         case 'START_PICKER': {
           startPickerFlow();
-          sendResponse({ ok: true, data: { active: true } });
+          sendResponse({ ok: true, data: { active: true, mode: 'single' } });
           return true;
         }
 
         case 'STOP_PICKER': {
           stopPickerFlow();
           sendResponse({ ok: true, data: { active: false } });
+          return true;
+        }
+
+        case 'START_PATTERN_PICKER': {
+          startPatternPickerFlow();
+          sendResponse({ ok: true, data: { active: true, mode: 'multi', pattern: lastPatternPayload } });
+          return true;
+        }
+
+        case 'STOP_PATTERN_PICKER': {
+          stopPickerFlow();
+          sendResponse({ ok: true, data: { active: false, pattern: lastPatternPayload } });
+          return true;
+        }
+
+        case 'REMOVE_PATTERN_SAMPLE': {
+          const targetEl = resolveElementByPath(document, rawMessage.nodePath);
+          if (targetEl) {
+            patternSamples = patternSamples.filter((el) => el !== targetEl);
+          } else {
+            const pathKey = rawMessage.nodePath.join(',');
+            patternSamples = patternSamples.filter(
+              (el) => getElementNodePath(el).join(',') !== pathKey,
+            );
+          }
+          const updated = recomputePattern();
+          sendResponse({ ok: true, data: updated });
+          return true;
+        }
+
+        case 'CLEAR_PATTERN_SAMPLES': {
+          patternSamples = [];
+          const updated = recomputePattern();
+          sendResponse({ ok: true, data: updated });
+          return true;
+        }
+
+        case 'APPLY_PATTERN_CANDIDATE': {
+          const applied = evaluatePatternSelector(rawMessage.selector, patternSamples, document, {
+            baseUrl: window.location.href,
+          });
+          if (!applied.ok) {
+            sendResponse({ ok: false, error: applied.error });
+            return true;
+          }
+          lastPatternPayload = applied.payload;
+          overlay.mount();
+          overlay.setMatchedTargets(applied.matchedElements);
+          void sendRuntimeNotification({ type: 'PATTERN_UPDATED', payload: applied.payload });
+          sendResponse({ ok: true, data: applied.payload });
           return true;
         }
 

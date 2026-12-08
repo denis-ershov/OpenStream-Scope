@@ -2,6 +2,24 @@
 
 Все значимые изменения проекта фиксируются в этом файле.
 
+## [0.2.0-dev] — 2026-12-08
+
+### Поиск всех элементов по паттерну из нескольких примеров и доступ ко всем страницам
+
+- **Изменённые файлы:**
+  - `src/core/discovery/pattern-matcher.ts`, `tests/core/pattern-matcher.test.ts`
+  - `src/shared/types.ts`
+  - `src/content/picker.ts`, `src/content/index.ts`, `tests/content/{picker.test.ts,floating-panel.test.ts}`
+  - `src/ui/sidepanel/hooks/useScopeBridge.ts`, `src/ui/sidepanel/App.tsx`, `src/ui/sidepanel/components/DiscoverTab.tsx`
+  - `scripts/generate-manifest.mjs`, `tests/shared/manifest.test.ts`
+- **Описание изменений:**
+  - Реализован модуль обобщения DOM-паттернов `src/core/discovery/pattern-matcher.ts` (`discoverPatternFromSamples`, `evaluatePatternSelector`): анализ LCA, структурных путей, устойчивых классов и семантических атрибутов по выбранным примерам с гарантией 100% покрытия всех примеров и автоопределением `suggestedExtractor`.
+  - В `ElementPicker` добавлен режим мультивыбора (`start('multi')`), не закрывающийся после клика и поддерживающий добавление/снятие примеров; в Content Script подключены `START_PATTERN_PICKER`, `STOP_PATTERN_PICKER`, `REMOVE_PATTERN_SAMPLE`, `CLEAR_PATTERN_SAMPLES`, `APPLY_PATTERN_CANDIDATE` и live-уведомление `PATTERN_UPDATED` с мгновенной подсветкой всех найденных совпадений на странице.
+  - Во вкладке `DiscoverTab` добавлен режим **«По примерам»**: выбор нескольких элементов на странице, управление чипами примеров, переключение альтернативных кандидатов паттерна, предпросмотр всех совпадений, копирование CSS/JSON и перенос в `RulesTab`.
+  - В `scripts/generate-manifest.mjs` для Chrome и Firefox MV3 доступ `["http://*/*", "https://*/*"]` перенесён в `host_permissions` (доступ ко всем веб-страницам сразу после установки, по требованию пользователя).
+- **Обоснование:** быстрое визуальное выделение списков, карточек и повторяющихся элементов по 2–3 кликам и работа расширения на любых сайтах без ручного подтверждения каждого домена.
+- **Миграции / Breaking changes / Откат:** изменение `host_permissions` требует перезагрузки распакованного расширения в браузере; откат выполняется через `git revert`.
+
 ## [0.1.0] — 2026-12-08 (Final Review Fix Wave)
 
 ### Исправления межмодульной синхронизации, конкурентного хранилища и совместимости с Firefox MV3

@@ -42,7 +42,7 @@ function createManifest(target, version) {
     action: {
       default_title: 'OpenStream Scope',
     },
-    optional_host_permissions: ['http://*/*', 'https://*/*'],
+    host_permissions: ['http://*/*', 'https://*/*'],
   };
 
   if (target === 'chrome') {

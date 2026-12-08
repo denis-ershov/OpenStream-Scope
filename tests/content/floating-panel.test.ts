@@ -410,7 +410,11 @@ describe('Content Script: интеграция FloatingPanel с TOGGLE_FLOATING_
     const toggleBtn = shadow.querySelector('[data-scope-action="toggle-picker"]') as HTMLButtonElement;
     toggleBtn.click();
     expect(toggleBtn.textContent).toBe('Стоп');
-    expect(sendMessageMock).toHaveBeenCalledWith({ type: 'PICKER_STATE_CHANGED', active: true });
+    expect(sendMessageMock).toHaveBeenCalledWith({
+      type: 'PICKER_STATE_CHANGED',
+      active: true,
+      mode: 'single',
+    });
 
     // 3. Кликаем по элементу страницы -> обновляется выбор в панели и кнопка возвращается к «Выбрать»
     const link = document.querySelector('#target-link')!;
@@ -453,7 +457,13 @@ describe('Content Script: интеграция FloatingPanel с TOGGLE_FLOATING_
     const pingClosed = dispatchRuntimeMessage({ type: 'PING' });
     expect(pingClosed.response).toEqual({
       ok: true,
-      data: { ready: true, pickerActive: false, floatingPanelOpen: false },
+      data: {
+        ready: true,
+        pickerActive: false,
+        pickerMode: 'single',
+        floatingPanelOpen: false,
+        pattern: null,
+      },
     });
 
     // Открываем панель — PING возвращает floatingPanelOpen: true
@@ -461,7 +471,13 @@ describe('Content Script: интеграция FloatingPanel с TOGGLE_FLOATING_
     const pingOpen = dispatchRuntimeMessage({ type: 'PING' });
     expect(pingOpen.response).toEqual({
       ok: true,
-      data: { ready: true, pickerActive: false, floatingPanelOpen: true },
+      data: {
+        ready: true,
+        pickerActive: false,
+        pickerMode: 'single',
+        floatingPanelOpen: true,
+        pattern: null,
+      },
     });
 
     // Пользователь нажимает кнопку закрытия «×» — Content Script отправляет FLOATING_PANEL_STATE_CHANGED
@@ -479,7 +495,13 @@ describe('Content Script: интеграция FloatingPanel с TOGGLE_FLOATING_
     const pingAfterClose = dispatchRuntimeMessage({ type: 'PING' });
     expect(pingAfterClose.response).toEqual({
       ok: true,
-      data: { ready: true, pickerActive: false, floatingPanelOpen: false },
+      data: {
+        ready: true,
+        pickerActive: false,
+        pickerMode: 'single',
+        floatingPanelOpen: false,
+        pattern: null,
+      },
     });
   });
 });

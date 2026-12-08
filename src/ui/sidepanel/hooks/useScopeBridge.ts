@@ -6,6 +6,7 @@ import type {
   ExtractionRule,
   ExtractionSchema,
   InspectPayload,
+  PatternMatchPayload,
   RulePreviewResult,
   ScopeMessage,
   ScopeMode,
@@ -192,13 +193,20 @@ export interface ScopeBridgeState {
   errorMessage: string | null;
   activeMode: ScopeMode;
   pickerActive: boolean;
+  pickerMode: 'single' | 'multi';
   floatingPanelOpen: boolean;
   selection: InspectPayload | null;
+  pattern: PatternMatchPayload | null;
   isRequestingPermission: boolean;
   setMode: (mode: ScopeMode) => void;
   reconnect: () => Promise<void>;
   startPicker: () => Promise<void>;
   stopPicker: () => Promise<void>;
+  startPatternPicker: () => Promise<void>;
+  stopPatternPicker: () => Promise<void>;
+  removePatternSample: (nodePath: number[]) => Promise<void>;
+  clearPatternSamples: () => Promise<void>;
+  applyPatternCandidate: (selector: string) => Promise<ScopeResponse<PatternMatchPayload>>;
   selectByPath: (nodePath: number[]) => Promise<void>;
   hoverByPath: (nodePath: number[] | null) => Promise<void>;
   highlightSelector: (params: {
@@ -229,8 +237,10 @@ export function useScopeBridge(): ScopeBridgeState {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [activeMode, setActiveMode] = useState<ScopeMode>('inspect');
   const [pickerActive, setPickerActive] = useState<boolean>(false);
+  const [pickerMode, setPickerMode] = useState<'single' | 'multi'>('single');
   const [floatingPanelOpen, setFloatingPanelOpen] = useState<boolean>(false);
   const [selection, setSelection] = useState<InspectPayload | null>(null);
+  const [pattern, setPattern] = useState<PatternMatchPayload | null>(null);
   const [isRequestingPermission, setIsRequestingPermission] = useState<boolean>(false);
 
   const activeTabIdRef = useRef<number | null>(null);
@@ -368,15 +378,23 @@ export function useScopeBridge(): ScopeBridgeState {
           const ping = normalizeScopeResponse<{
             ready?: boolean;
             pickerActive?: boolean;
+            pickerMode?: 'single' | 'multi';
             floatingPanelOpen?: boolean;
+            pattern?: PatternMatchPayload | null;
           }>(pingRaw, 'Нет ответа на PING');
           if (ping.ok) {
             isReady = true;
             if (typeof ping.data?.pickerActive === 'boolean') {
               setPickerActive(ping.data.pickerActive);
             }
+            if (ping.data?.pickerMode === 'single' || ping.data?.pickerMode === 'multi') {
+              setPickerMode(ping.data.pickerMode);
+            }
             if (typeof ping.data?.floatingPanelOpen === 'boolean') {
               setFloatingPanelOpen(ping.data.floatingPanelOpen);
+            }
+            if (ping.data && 'pattern' in ping.data) {
+              setPattern(ping.data.pattern ?? null);
             }
           }
         } catch {
@@ -452,6 +470,11 @@ export function useScopeBridge(): ScopeBridgeState {
         setSelection(rawMessage.payload);
       } else if (rawMessage.type === 'PICKER_STATE_CHANGED') {
         setPickerActive(rawMessage.active);
+        if (rawMessage.mode) {
+          setPickerMode(rawMessage.mode);
+        }
+      } else if (rawMessage.type === 'PATTERN_UPDATED') {
+        setPattern(rawMessage.payload);
       } else if (rawMessage.type === 'FLOATING_PANEL_STATE_CHANGED') {
         setFloatingPanelOpen(rawMessage.open);
       }
@@ -496,6 +519,7 @@ export function useScopeBridge(): ScopeBridgeState {
     const res = await sendToActiveTab<{ active: boolean }>({ type: 'START_PICKER' });
     if (res.ok) {
       setPickerActive(true);
+      setPickerMode('single');
     }
   }, [sendToActiveTab]);
 
@@ -505,6 +529,67 @@ export function useScopeBridge(): ScopeBridgeState {
       setPickerActive(false);
     }
   }, [sendToActiveTab]);
+
+  const startPatternPicker = useCallback(async () => {
+    const res = await sendToActiveTab<{ active: boolean; pattern?: PatternMatchPayload | null }>({
+      type: 'START_PATTERN_PICKER',
+    });
+    if (res.ok) {
+      setPickerActive(true);
+      setPickerMode('multi');
+      if (res.data && 'pattern' in res.data) {
+        setPattern(res.data.pattern ?? null);
+      }
+    }
+  }, [sendToActiveTab]);
+
+  const stopPatternPicker = useCallback(async () => {
+    const res = await sendToActiveTab<{ active: boolean; pattern?: PatternMatchPayload | null }>({
+      type: 'STOP_PATTERN_PICKER',
+    });
+    if (res.ok) {
+      setPickerActive(false);
+      if (res.data && 'pattern' in res.data) {
+        setPattern(res.data.pattern ?? null);
+      }
+    }
+  }, [sendToActiveTab]);
+
+  const removePatternSample = useCallback(
+    async (nodePath: number[]) => {
+      const res = await sendToActiveTab<PatternMatchPayload | null>({
+        type: 'REMOVE_PATTERN_SAMPLE',
+        nodePath,
+      });
+      if (res.ok) {
+        setPattern(res.data ?? null);
+      }
+    },
+    [sendToActiveTab],
+  );
+
+  const clearPatternSamples = useCallback(async () => {
+    const res = await sendToActiveTab<PatternMatchPayload | null>({
+      type: 'CLEAR_PATTERN_SAMPLES',
+    });
+    if (res.ok) {
+      setPattern(null);
+    }
+  }, [sendToActiveTab]);
+
+  const applyPatternCandidate = useCallback(
+    async (selector: string) => {
+      const res = await sendToActiveTab<PatternMatchPayload>({
+        type: 'APPLY_PATTERN_CANDIDATE',
+        selector,
+      });
+      if (res.ok) {
+        setPattern(res.data);
+      }
+      return res;
+    },
+    [sendToActiveTab],
+  );
 
   const selectByPath = useCallback(
     async (nodePath: number[]) => {
@@ -613,7 +698,9 @@ export function useScopeBridge(): ScopeBridgeState {
       return;
     }
 
-    const requestPromise = apis.permissions.request({ origins: [originPattern] });
+    const requestPromise = apis.permissions.request({
+      origins: ['http://*/*', 'https://*/*'],
+    });
     setIsRequestingPermission(true);
     setErrorMessage(null);
 
@@ -643,13 +730,20 @@ export function useScopeBridge(): ScopeBridgeState {
     errorMessage,
     activeMode,
     pickerActive,
+    pickerMode,
     floatingPanelOpen,
     selection,
+    pattern,
     isRequestingPermission,
     setMode,
     reconnect,
     startPicker,
     stopPicker,
+    startPatternPicker,
+    stopPatternPicker,
+    removePatternSample,
+    clearPatternSamples,
+    applyPatternCandidate,
     selectByPath,
     hoverByPath,
     highlightSelector,

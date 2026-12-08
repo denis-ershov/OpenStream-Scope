@@ -64,8 +64,8 @@ describe('generate-manifest.mjs', () => {
       'tabs',
       'sidePanel',
     ]);
-    expect(manifest['optional_host_permissions']).toEqual(['http://*/*', 'https://*/*']);
-    expect(manifest['host_permissions']).toBeUndefined();
+    expect(manifest['host_permissions']).toEqual(['http://*/*', 'https://*/*']);
+    expect(manifest['optional_host_permissions']).toBeUndefined();
     expect(manifest['browser_action']).toBeUndefined();
     expect(manifest['sidebar_action']).toBeUndefined();
   });
@@ -98,7 +98,8 @@ describe('generate-manifest.mjs', () => {
       default_title: 'OpenStream Scope',
     });
     expect(manifest['permissions']).toEqual(['activeTab', 'scripting', 'storage', 'tabs']);
-    expect(manifest['optional_host_permissions']).toEqual(['http://*/*', 'https://*/*']);
+    expect(manifest['host_permissions']).toEqual(['http://*/*', 'https://*/*']);
+    expect(manifest['optional_host_permissions']).toBeUndefined();
     expect(manifest['browser_specific_settings']).toEqual({
       gecko: {
         id: 'openstream-scope@openstream.dev',
@@ -106,7 +107,6 @@ describe('generate-manifest.mjs', () => {
       },
     });
     expect(manifest['side_panel']).toBeUndefined();
-    expect(manifest['host_permissions']).toBeUndefined();
   });
 
   it('завершается с ошибкой при некорректном параметре --target', () => {

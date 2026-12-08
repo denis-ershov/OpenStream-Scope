@@ -2,11 +2,17 @@ import { isScopeInternalElement } from '../core/dom/inspector';
 import type { ScopeOverlay } from './overlay';
 
 /**
+ * Режим работы визуального пикера: одиночный выбор или мультивыбор примеров для паттерна.
+ */
+export type PickerMode = 'single' | 'multi';
+
+/**
  * Колбэки жизненного цикла визуального выбора DOM-элемента.
  */
 export interface ElementPickerCallbacks {
   onHover?: (el: Element | null) => void;
   onSelect?: (el: Element) => void;
+  onMultiSelect?: (el: Element) => void;
   onCancel?: () => void;
 }
 
@@ -36,6 +42,7 @@ export class ElementPicker {
   private readonly doc: Document;
 
   private active = false;
+  private mode: PickerMode = 'single';
   private hoveredElement: Element | null = null;
   private selectedElement: Element | null = null;
 
@@ -48,7 +55,9 @@ export class ElementPicker {
   /**
    * Активирует режим выбора элемента, сбрасывает устаревший hover и регистрирует слушатели в фазе capture.
    */
-  public start(): void {
+  public start(mode: PickerMode = 'single'): void {
+    this.mode = mode;
+
     if (this.active) {
       return;
     }
@@ -84,6 +93,10 @@ export class ElementPicker {
 
   public isActive(): boolean {
     return this.active;
+  }
+
+  public getMode(): PickerMode {
+    return this.mode;
   }
 
   public getCurrentElement(): Element | null {
@@ -190,6 +203,11 @@ export class ElementPicker {
       return;
     }
 
+    if (this.mode === 'multi') {
+      this.callbacks.onMultiSelect?.(target);
+      return;
+    }
+
     // Останавливаем пикер до вызова onSelect, чтобы picker.isActive() === false внутри колбэка
     this.stop();
     this.selectElement(target);
@@ -251,6 +269,10 @@ export class ElementPicker {
       event.stopPropagation();
       if (this.hoveredElement && !isScopeInternalElement(this.hoveredElement)) {
         const chosen = this.hoveredElement;
+        if (this.mode === 'multi') {
+          this.callbacks.onMultiSelect?.(chosen);
+          return;
+        }
         this.stop();
         this.selectElement(chosen);
       }

@@ -144,6 +144,29 @@ export interface DiscoverPayload {
 }
 
 /**
+ * Краткое описание одного выбранного пользователем примера для поиска по паттерну.
+ */
+export interface PatternSampleSummary {
+  nodePath: number[];
+  summary: DomNodeSummary;
+}
+
+/**
+ * Результат обобщения паттерна по нескольким выбранным элементам на странице.
+ */
+export interface PatternMatchPayload {
+  sampleCount: number;
+  samples: PatternSampleSummary[];
+  cssSelector: string;
+  xpathSelector: string;
+  candidates: SelectorCandidate[];
+  totalMatched: number;
+  truncated: boolean;
+  suggestedExtractor: ExtractorType;
+  items: ExtractionResultItem[];
+}
+
+/**
  * Эфемерное состояние сессии вкладки, сохраняемое в `storage.session`.
  */
 export interface TabSessionState {
@@ -161,6 +184,11 @@ export type ScopeMessage =
   | { type: 'PING' }
   | { type: 'START_PICKER' }
   | { type: 'STOP_PICKER' }
+  | { type: 'START_PATTERN_PICKER' }
+  | { type: 'STOP_PATTERN_PICKER' }
+  | { type: 'REMOVE_PATTERN_SAMPLE'; nodePath: number[] }
+  | { type: 'CLEAR_PATTERN_SAMPLES' }
+  | { type: 'APPLY_PATTERN_CANDIDATE'; selector: string }
   | { type: 'SELECT_BY_PATH'; nodePath: number[] }
   | { type: 'HOVER_BY_PATH'; nodePath: number[] | null }
   | {
@@ -176,7 +204,8 @@ export type ScopeMessage =
   | { type: 'RUN_SCHEMA'; schema: ExtractionSchema }
   | { type: 'TOGGLE_FLOATING_PANEL'; open?: boolean }
   | { type: 'ELEMENT_SELECTED'; payload: InspectPayload }
-  | { type: 'PICKER_STATE_CHANGED'; active: boolean }
+  | { type: 'PICKER_STATE_CHANGED'; active: boolean; mode?: 'single' | 'multi' }
+  | { type: 'PATTERN_UPDATED'; payload: PatternMatchPayload | null }
   | { type: 'FLOATING_PANEL_STATE_CHANGED'; open: boolean }
   | { type: 'OPEN_SIDEPANEL' };
 
