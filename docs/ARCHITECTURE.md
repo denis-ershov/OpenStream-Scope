@@ -21,7 +21,9 @@ scripts/
 
 | Слой | Ответственность | Зависимости |
 |---|---|---|
-| `src/shared/browser.ts` | Типизированная обёртка `extBrowser` (Proxy над `globalThis.browser ?? globalThis.chrome`) и определение поддержки Chrome Side Panel (`isChromeSidePanelAvailable`). Безопасен при импорте в Node/Vitest. | `webextension-polyfill` (типы) |
+| `src/shared/browser.ts` | Типизированная обёртка `extBrowser` (Proxy над `globalThis.browser ?? globalThis.chrome` с корректным receiver `api` и контрактом `sendResponse` + `return true` для MV3) и определение поддержки Chrome Side Panel (`isChromeSidePanelAvailable`). Безопасен при импорте в Node/Vitest. | `webextension-polyfill` (типы) |
+| `src/shared/types.ts` | Доменные типы (`DomNodeSummary`, `DomTreeNode`, `SelectorCandidate`, `ExtractionRule`, `ExtractionSchema`, `InspectPayload`, `DiscoverPayload`, `TabSessionState`) и протокол сообщений `ScopeMessage` / `ScopeResponse`. | Нет внешних зависимостей |
+| `src/shared/schema-validation.ts` | Строгая runtime-валидация правил и JSON-схем версии `1` (`validateExtractionRule`, `validateExtractionSchema`, `parseExtractionSchemaJson`, `serializeExtractionSchema`) с лимитами (1 МБ, 200 правил) и защитой от prototype pollution. | `src/shared/types.ts` |
 | `src/core/*` | Анализ DOM-узлов, построение дерева, генерация устойчивых CSS/XPath-селекторов, безопасное вычисление селекторов и запуск экстракторов. | Только стандартный DOM API (тестируется в `happy-dom`) |
 | `src/content/*` | Интерактивный выбор элементов, подсветка hover/selected/matches и плавающая панель строго внутри Shadow DOM хоста `[data-openstream-scope-root]`. | `src/core/*`, `src/shared/*` |
 | `src/background/*` | Stateless-маршрутизация сообщений между Side Panel и Content Script, проверка доступности вкладки, инъекция Content Script через `scripting.executeScript`, хранение состояния сессии в `storage.session`. | `src/shared/*` |

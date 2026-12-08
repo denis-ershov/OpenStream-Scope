@@ -2,6 +2,25 @@
 
 Все значимые изменения проекта фиксируются в этом файле.
 
+## [0.1.0-dev] — 2026-12-08 (Task 2)
+
+### Доменные типы, протокол сообщений и строгая валидация JSON-схем
+
+- **Изменённые и созданные файлы:**
+  - `src/shared/types.ts`
+  - `src/shared/schema-validation.ts`
+  - `src/shared/browser.ts`
+  - `tests/shared/schema-validation.test.ts`
+  - `tests/shared/manifest.test.ts`
+  - `docs/ARCHITECTURE.md`, `docs/CHANGELOG.md`
+- **Описание изменений:**
+  - Определены доменные интерфейсы и типы протокола обмена сообщениями (`ScopeMessage`, `ScopeResponse`, `ExtractionRule`, `ExtractionSchema`, `InspectPayload`, `DiscoverPayload`, `TabSessionState`).
+  - Реализованы runtime-валидаторы `validateExtractionRule`, `validateExtractionSchema`, `parseExtractionSchemaJson` и `serializeExtractionSchema` с проверкой `schemaVersion: 1`, лимитами размера JSON (до 1 МБ) и количества правил (до 200), обязательностью `attributeName` для `extractor === 'attribute'` и защитой от prototype pollution (`__proto__`, `constructor`, `prototype`).
+  - Исправлен `Proxy`-геттер в `src/shared/browser.ts` (`Reflect.get(api, prop, api)`) и задокументирован контракт MV3 (`sendResponse` + `return true`).
+  - Добавлены unit-тесты в `tests/shared/schema-validation.test.ts` и тест геттера `extBrowser` в `tests/shared/manifest.test.ts`.
+- **Обоснование:** единый строгий контракт между Content Script, Background и Side Panel и безопасный импорт пользовательских JSON-схем.
+- **Миграции / Breaking changes / Откат:** миграции не требуются; откат через `git revert` соответствующего коммита.
+
 ## [0.1.0-dev] — 2026-12-08
 
 ### Инициализация кросс-браузерного каркаса OpenStream Scope (Chrome/Firefox MV3)

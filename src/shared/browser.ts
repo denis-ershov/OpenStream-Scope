@@ -20,11 +20,15 @@ function resolveRuntimeBrowser(): BrowserApi {
  * Типизированная кросс-браузерная обёртка над WebExtension API.
  * Использует Proxy, чтобы динамически обращаться к текущему `globalThis.browser` / `globalThis.chrome`
  * (включая моки в Vitest) и не падать при импорте вне контекста расширения.
+ *
+ * Важно: при обработке асинхронных сообщений через нативный Chrome MV3 `runtime.onMessage`
+ * (без обёртки polyfill для слушателей) обработчик обязан вызывать `sendResponse(...)`
+ * и синхронно возвращать `true` (`return true`), чтобы канал ответа оставался открытым.
  */
 export const extBrowser: BrowserApi = new Proxy({} as BrowserApi, {
-  get(_target, prop, receiver) {
+  get(_target, prop) {
     const api = resolveRuntimeBrowser() as unknown as Record<PropertyKey, unknown>;
-    const value = Reflect.get(api, prop, receiver);
+    const value = Reflect.get(api, prop, api);
     if (typeof value === 'function') {
       return value.bind(api);
     }

@@ -154,4 +154,17 @@ describe('src/shared/browser.ts', () => {
     };
     expect(isChromeSidePanelAvailable()).toBe(true);
   });
+
+  it('вызывает геттеры целевого объекта API с правильным receiver (api)', () => {
+    const g = globalThis as Record<string, unknown>;
+    const mockApi = {
+      _marker: 'native-api',
+      get runtime() {
+        return { id: this._marker };
+      },
+    };
+    g['browser'] = mockApi;
+
+    expect((extBrowser.runtime as unknown as { id: string }).id).toBe('native-api');
+  });
 });
