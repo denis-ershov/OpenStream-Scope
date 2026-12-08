@@ -19,6 +19,7 @@ import type {
   ScopeResponse,
   SelectorType,
 } from '../shared/types';
+import { FloatingPanel } from './floating-panel';
 import { ScopeOverlay } from './overlay';
 import { ElementPicker } from './picker';
 
@@ -136,18 +137,55 @@ export function initContentScript(): void {
 
   const overlay = new ScopeOverlay(document, window);
   let selectedElement: Element | null = null;
+  let picker: ElementPicker | null = null;
 
-  const picker = new ElementPicker(
+  const startPickerFlow = (): void => {
+    overlay.mount();
+    picker?.start();
+    floatingPanel.setPickerActive(true);
+    void sendRuntimeNotification({ type: 'PICKER_STATE_CHANGED', active: true });
+  };
+
+  const stopPickerFlow = (): void => {
+    picker?.stop();
+    floatingPanel.setPickerActive(false);
+    void sendRuntimeNotification({ type: 'PICKER_STATE_CHANGED', active: false });
+  };
+
+  const floatingPanel = new FloatingPanel(
+    {
+      onTogglePicker: () => {
+        if (picker?.isActive()) {
+          stopPickerFlow();
+        } else {
+          startPickerFlow();
+        }
+      },
+      onClearHighlights: () => {
+        overlay.clear();
+      },
+      onOpenSidePanel: () => {
+        void sendRuntimeNotification({ type: 'OPEN_SIDEPANEL' });
+      },
+    },
+    document,
+    window,
+  );
+
+  picker = new ElementPicker(
     overlay,
     {
       onSelect: (el) => {
         selectedElement = el;
         const payload = buildInspectPayload(el);
-        sendRuntimeNotification({ type: 'ELEMENT_SELECTED', payload });
-        sendRuntimeNotification({ type: 'PICKER_STATE_CHANGED', active: false });
+        floatingPanel.setPickerActive(false);
+        floatingPanel.updateSelection(payload);
+        void sendRuntimeNotification({ type: 'ELEMENT_SELECTED', payload });
+        void sendRuntimeNotification({ type: 'PICKER_STATE_CHANGED', active: false });
       },
       onCancel: () => {
-        sendRuntimeNotification({ type: 'PICKER_STATE_CHANGED', active: false });
+        floatingPanel.setPickerActive(false);
+        void sendRuntimeNotification({ type: 'PICKER_STATE_CHANGED', active: false });
       },
     },
     document,
@@ -179,23 +217,34 @@ export function initContentScript(): void {
         case 'PING': {
           sendResponse({
             ok: true,
-            data: { ready: true, pickerActive: picker.isActive() },
+            data: { ready: true, pickerActive: picker?.isActive() ?? false },
           });
           return true;
         }
 
         case 'START_PICKER': {
-          overlay.mount();
-          picker.start();
-          sendRuntimeNotification({ type: 'PICKER_STATE_CHANGED', active: true });
+          startPickerFlow();
           sendResponse({ ok: true, data: { active: true } });
           return true;
         }
 
         case 'STOP_PICKER': {
-          picker.stop();
-          sendRuntimeNotification({ type: 'PICKER_STATE_CHANGED', active: false });
+          stopPickerFlow();
           sendResponse({ ok: true, data: { active: false } });
+          return true;
+        }
+
+        case 'TOGGLE_FLOATING_PANEL': {
+          if (rawMessage.open === true) {
+            floatingPanel.open();
+          } else if (rawMessage.open === false) {
+            floatingPanel.close();
+          } else if (floatingPanel.isOpen()) {
+            floatingPanel.close();
+          } else {
+            floatingPanel.open();
+          }
+          sendResponse({ ok: true, data: { open: floatingPanel.isOpen() } });
           return true;
         }
 
@@ -214,6 +263,7 @@ export function initContentScript(): void {
           selectedElement = el;
           overlay.setSelectedTarget(el);
           const payload = buildInspectPayload(el);
+          floatingPanel.updateSelection(payload);
           sendResponse({ ok: true, data: payload });
           return true;
         }
