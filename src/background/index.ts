@@ -44,6 +44,15 @@ interface BackgroundBrowserApis {
     onRemoved?: {
       addListener?: (listener: (tabId: number) => void) => void;
     };
+    onUpdated?: {
+      addListener?: (
+        listener: (
+          tabId: number,
+          changeInfo: { status?: string; url?: string },
+          tab?: { id?: number; url?: string },
+        ) => void,
+      ) => void;
+    };
   };
   scripting?: {
     executeScript?: (injection: {
@@ -253,7 +262,10 @@ async function handleBackgroundMessage(
 
     case 'ELEMENT_SELECTED': {
       if (typeof tabId === 'number') {
-        await setTabSessionState(tabId, { lastSelection: message.payload });
+        await setTabSessionState(tabId, {
+          lastSelection: message.payload,
+          ...(typeof sender.tab?.url === 'string' ? { url: sender.tab.url } : {}),
+        });
       }
       return { ok: true, data: { saved: typeof tabId === 'number' } };
     }
@@ -263,6 +275,13 @@ async function handleBackgroundMessage(
         await setTabSessionState(tabId, { pickerActive: message.active });
       }
       return { ok: true, data: { active: message.active } };
+    }
+
+    case 'FLOATING_PANEL_STATE_CHANGED': {
+      if (typeof tabId === 'number') {
+        await setTabSessionState(tabId, { floatingPanelOpen: message.open });
+      }
+      return { ok: true, data: { open: message.open } };
     }
 
     default:
@@ -314,6 +333,28 @@ export function initBackground(): void {
     });
   }
 
+  // Сброс устаревшего выбора и состояния инструментов при перезагрузке или переходе на новый URL
+  if (typeof apis.tabs?.onUpdated?.addListener === 'function') {
+    apis.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
+      if (changeInfo.status !== 'loading') {
+        return;
+      }
+      const nextUrl = typeof changeInfo.url === 'string' ? changeInfo.url : tab?.url;
+      void (async () => {
+        try {
+          await setTabSessionState(tabId, {
+            lastSelection: undefined,
+            pickerActive: false,
+            floatingPanelOpen: false,
+            url: nextUrl,
+          });
+        } catch {
+          // Игнорируем ошибку сброса состояния при перезапуске воркера или недоступном хранилище
+        }
+      })();
+    });
+  }
+
   // Маршрутизация runtime-сообщений с контрактом sendResponse + return true (async/await без .then)
   if (typeof apis.runtime?.onMessage?.addListener === 'function') {
     apis.runtime.onMessage.addListener((rawMessage, sender, sendResponse) => {
@@ -324,7 +365,8 @@ export function initBackground(): void {
       if (
         rawMessage.type !== 'OPEN_SIDEPANEL' &&
         rawMessage.type !== 'ELEMENT_SELECTED' &&
-        rawMessage.type !== 'PICKER_STATE_CHANGED'
+        rawMessage.type !== 'PICKER_STATE_CHANGED' &&
+        rawMessage.type !== 'FLOATING_PANEL_STATE_CHANGED'
       ) {
         return false;
       }

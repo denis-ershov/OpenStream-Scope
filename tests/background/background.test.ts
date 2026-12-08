@@ -141,10 +141,17 @@ describe('initBackground', () => {
   let sidePanelOpenMock: ReturnType<typeof vi.fn>;
   let actionOnClickedListener: ((tab: { id?: number; windowId?: number }) => void) | undefined;
   let tabsOnRemovedListener: ((tabId: number) => void) | undefined;
+  let tabsOnUpdatedListener:
+    | ((
+        tabId: number,
+        changeInfo: { status?: string; url?: string },
+        tab?: { id?: number; url?: string },
+      ) => void)
+    | undefined;
   let onMessageListener:
     | ((
         message: unknown,
-        sender: { tab?: { id?: number; windowId?: number } },
+        sender: { tab?: { id?: number; windowId?: number; url?: string } },
         sendResponse: (res: ScopeResponse) => void,
       ) => boolean | void)
     | undefined;
@@ -156,6 +163,7 @@ describe('initBackground', () => {
     sidePanelOpenMock = vi.fn().mockResolvedValue(undefined);
     actionOnClickedListener = undefined;
     tabsOnRemovedListener = undefined;
+    tabsOnUpdatedListener = undefined;
     onMessageListener = undefined;
 
     (globalThis as Record<string, unknown>)['chrome'] = {
@@ -178,6 +186,11 @@ describe('initBackground', () => {
         onRemoved: {
           addListener: vi.fn((fn) => {
             tabsOnRemovedListener = fn;
+          }),
+        },
+        onUpdated: {
+          addListener: vi.fn((fn) => {
+            tabsOnUpdatedListener = fn;
           }),
         },
       },
@@ -336,6 +349,82 @@ describe('initBackground', () => {
     await vi.waitFor(() => {
       expect(sidePanelOpenMock).toHaveBeenCalledWith({ windowId: 2 });
       expect(sendResponse3).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
+    });
+  });
+
+  it('синхронизирует FLOATING_PANEL_STATE_CHANGED и сбрасывает устаревшее состояние вкладки при навигации (tabs.onUpdated)', async () => {
+    initBackground();
+    expect(tabsOnUpdatedListener).toBeTypeOf('function');
+
+    const payload: InspectPayload = {
+      summary: {
+        tag: 'a',
+        id: 'nav-link',
+        classes: [],
+        attributes: {},
+        textPreview: 'Ссылка',
+        childCount: 0,
+        pathIndex: 0,
+        selectorHint: 'a#nav-link',
+      },
+      ancestors: [],
+      tree: {
+        summary: {
+          tag: 'a',
+          id: 'nav-link',
+          classes: [],
+          attributes: {},
+          textPreview: 'Ссылка',
+          childCount: 0,
+          pathIndex: 0,
+          selectorHint: 'a#nav-link',
+        },
+        nodePath: [0],
+        isSelected: true,
+        children: [],
+      },
+      nodePath: [0],
+      cssSelectors: [],
+      xpathSelectors: [],
+    };
+
+    const sendResponse1 = vi.fn();
+    onMessageListener?.(
+      { type: 'ELEMENT_SELECTED', payload },
+      { tab: { id: 33, windowId: 1, url: 'https://example.com/page-1' } },
+      sendResponse1,
+    );
+    const sendResponse2 = vi.fn();
+    const keepAliveFp = onMessageListener?.(
+      { type: 'FLOATING_PANEL_STATE_CHANGED', open: true },
+      { tab: { id: 33, windowId: 1, url: 'https://example.com/page-1' } },
+      sendResponse2,
+    );
+    expect(keepAliveFp).toBe(true);
+
+    await vi.waitFor(() => {
+      expect(sendResponse1).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
+      expect(sendResponse2).toHaveBeenCalledWith(expect.objectContaining({ ok: true }));
+    });
+
+    const beforeNav = await getTabSessionState(33);
+    expect(beforeNav.floatingPanelOpen).toBe(true);
+    expect(beforeNav.lastSelection?.summary.id).toBe('nav-link');
+    expect(beforeNav.url).toBe('https://example.com/page-1');
+
+    // Переход на новый URL (status: 'loading') сбрасывает выбор, пикер и плавающую панель
+    tabsOnUpdatedListener?.(
+      33,
+      { status: 'loading', url: 'https://example.com/page-2' },
+      { id: 33, url: 'https://example.com/page-2' },
+    );
+
+    await vi.waitFor(async () => {
+      const afterNav = await getTabSessionState(33);
+      expect(afterNav.lastSelection).toBeUndefined();
+      expect(afterNav.pickerActive).toBe(false);
+      expect(afterNav.floatingPanelOpen).toBe(false);
+      expect(afterNav.url).toBe('https://example.com/page-2');
     });
   });
 });

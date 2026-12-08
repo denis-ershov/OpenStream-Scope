@@ -10,6 +10,25 @@ export const SESSION_STATE_PREFIX = 'openstream_scope_tab_';
 
 const VALID_SCOPE_MODES: ReadonlySet<ScopeMode> = new Set(['inspect', 'discover', 'rules']);
 
+/** Очереди последовательных операций чтения-записи состояния сессии по идентификатору вкладки. */
+const tabSessionQueues = new Map<number, Promise<unknown>>();
+
+function enqueueTabSessionOperation<T>(tabId: number, operation: () => Promise<T>): Promise<T> {
+  const previous = tabSessionQueues.get(tabId) ?? Promise.resolve();
+  const current = previous.catch(() => undefined).then(() => operation());
+  const cleanup = current.then(
+    () => undefined,
+    () => undefined,
+  );
+  tabSessionQueues.set(tabId, cleanup);
+  void cleanup.finally(() => {
+    if (tabSessionQueues.get(tabId) === cleanup) {
+      tabSessionQueues.delete(tabId);
+    }
+  });
+  return current;
+}
+
 interface AsyncStorageArea {
   get: (keys?: string | string[] | Record<string, unknown> | null) => Promise<Record<string, unknown>>;
   set: (items: Record<string, unknown>) => Promise<void>;
@@ -86,6 +105,10 @@ function normalizeTabSessionState(raw: unknown): TabSessionState {
 
   if (record['lastSelection'] && typeof record['lastSelection'] === 'object') {
     state.lastSelection = record['lastSelection'] as TabSessionState['lastSelection'];
+  }
+
+  if (typeof record['url'] === 'string' && record['url'].length > 0) {
+    state.url = record['url'];
   }
 
   return state;
@@ -224,19 +247,23 @@ export async function setTabSessionState(
   tabId: number,
   patch: Partial<TabSessionState>,
 ): Promise<TabSessionState> {
-  const storage = getSessionStorageArea();
-  const key = `${SESSION_STATE_PREFIX}${tabId}`;
-  const current = await getTabSessionState(tabId);
-  const next = normalizeTabSessionState({ ...current, ...patch });
-  await storage.set({ [key]: next });
-  return next;
+  return enqueueTabSessionOperation(tabId, async () => {
+    const storage = getSessionStorageArea();
+    const key = `${SESSION_STATE_PREFIX}${tabId}`;
+    const current = await getTabSessionState(tabId);
+    const next = normalizeTabSessionState({ ...current, ...patch });
+    await storage.set({ [key]: next });
+    return next;
+  });
 }
 
 /**
  * Удаляет сохранённое состояние сессии закрытой вкладки.
  */
 export async function clearTabSessionState(tabId: number): Promise<void> {
-  const storage = getSessionStorageArea();
-  const key = `${SESSION_STATE_PREFIX}${tabId}`;
-  await storage.remove(key);
+  return enqueueTabSessionOperation(tabId, async () => {
+    const storage = getSessionStorageArea();
+    const key = `${SESSION_STATE_PREFIX}${tabId}`;
+    await storage.remove(key);
+  });
 }

@@ -102,7 +102,7 @@ describe('generate-manifest.mjs', () => {
     expect(manifest['browser_specific_settings']).toEqual({
       gecko: {
         id: 'openstream-scope@openstream.dev',
-        strict_min_version: '121.0',
+        strict_min_version: '128.0',
       },
     });
     expect(manifest['side_panel']).toBeUndefined();

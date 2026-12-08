@@ -2,6 +2,24 @@
 
 Все значимые изменения проекта фиксируются в этом файле.
 
+## [0.1.0] — 2026-12-08 (Final Review Fix Wave)
+
+### Исправления межмодульной синхронизации, конкурентного хранилища и совместимости с Firefox MV3
+
+- **Изменённые файлы:**
+  - `src/shared/types.ts`, `src/shared/storage.ts`
+  - `src/content/index.ts`, `src/background/index.ts`
+  - `src/ui/sidepanel/hooks/useScopeBridge.ts`
+  - `scripts/generate-manifest.mjs`
+  - `tests/shared/{storage.test.ts,manifest.test.ts}`, `tests/content/{floating-panel.test.ts,picker.test.ts}`, `tests/background/background.test.ts`, `tests/ui/sidepanel.test.tsx`
+- **Описание изменений:**
+  - Добавлено сообщение `FLOATING_PANEL_STATE_CHANGED` и поле `floatingPanelOpen` в ответе `PING` для полной синхронизации закрытия `FloatingPanel` между Content Script, Background и Side Panel.
+  - В `src/shared/storage.ts` добавлена по-вкладочная сериализация (promise-очередь по `tabId` с автоочисткой) для `setTabSessionState` и `clearTabSessionState`, исключающая гонку read-modify-write при конкурентных патчах (`ELEMENT_SELECTED` + `PICKER_STATE_CHANGED`).
+  - Добавлено поле `url?: string` в `TabSessionState`; Background сбрасывает устаревший выбор, пикер и состояние плавающей панели при `tabs.onUpdated` (`status === 'loading'`), а `useScopeBridge` восстанавливает `lastSelection` только при совпадении URL и не сбрасывает `status` в `loading` при обновлениях уже готовой вкладки (SPA `pushState`).
+  - Для Firefox MV3 повышена `strict_min_version` до `128.0` (поддержка `optional_host_permissions`), а `buildOriginPattern` формирует паттерн без `:port` (`protocol//hostname/*`) для корректного `permissions.request` на `localhost:3000` и нестандартных портах.
+- **Обоснование:** устранение 4 межмодульных замечаний финального ревью ветки и закрепление поведения регрессионными тестами.
+- **Миграции / Breaking changes / Откат:** миграции не требуются; откат выполняется через `git revert` соответствующего коммита.
+
 ## [0.1.0] — 2026-12-08 (MVP Release)
 
 ### Первый релиз OpenStream Scope MVP (Chrome MV3 и Firefox MV3)

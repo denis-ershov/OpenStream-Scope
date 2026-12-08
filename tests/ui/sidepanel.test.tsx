@@ -1,8 +1,14 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RulePreviewResult } from '../../src/shared/types';
+import type { InspectPayload, RulePreviewResult } from '../../src/shared/types';
+import { SESSION_STATE_PREFIX } from '../../src/shared/storage';
 import { RulesTab } from '../../src/ui/sidepanel/components/RulesTab';
+import {
+  buildOriginPattern,
+  useScopeBridge,
+  type ScopeBridgeState,
+} from '../../src/ui/sidepanel/hooks/useScopeBridge';
 import {
   EmptyState,
   ErrorState,
@@ -320,5 +326,150 @@ describe('Side Panel UI (StatusStates и RulesTab)', () => {
       );
     });
     expect(container.textContent).not.toContain('https://example.com/a');
+  });
+});
+
+describe('useScopeBridge и buildOriginPattern', () => {
+  let container: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      root.unmount();
+    });
+    container.remove();
+    delete (globalThis as Record<string, unknown>)['browser'];
+    delete (globalThis as Record<string, unknown>)['chrome'];
+    vi.restoreAllMocks();
+  });
+
+  it('строит origin-паттерн без порта для совместимости с Firefox MV3 permissions.request', () => {
+    expect(buildOriginPattern('http://localhost:3000/dashboard')).toBe('http://localhost/*');
+    expect(buildOriginPattern('https://example.com:8443/catalog?a=1')).toBe('https://example.com/*');
+    expect(buildOriginPattern('https://sub.example.com/path')).toBe('https://sub.example.com/*');
+    expect(buildOriginPattern('chrome://extensions')).toBeNull();
+  });
+
+  it('синхронизирует floatingPanelOpen из PING и FLOATING_PANEL_STATE_CHANGED, не восстанавливает selection чужого URL и не сбрасывает status в loading при tabs.onUpdated', async () => {
+    const localArea = createMockStorageArea();
+    const sessionArea = createMockStorageArea();
+    const staleSelection: InspectPayload = {
+      summary: {
+        tag: 'h1',
+        id: 'old-title',
+        classes: [],
+        attributes: {},
+        textPreview: 'Старый заголовок',
+        childCount: 0,
+        pathIndex: 0,
+        selectorHint: 'h1#old-title',
+      },
+      ancestors: [],
+      tree: {
+        summary: {
+          tag: 'h1',
+          id: 'old-title',
+          classes: [],
+          attributes: {},
+          textPreview: 'Старый заголовок',
+          childCount: 0,
+          pathIndex: 0,
+          selectorHint: 'h1#old-title',
+        },
+        nodePath: [0],
+        isSelected: true,
+        children: [],
+      },
+      nodePath: [0],
+      cssSelectors: [],
+      xpathSelectors: [],
+    };
+
+    await sessionArea.set({
+      [`${SESSION_STATE_PREFIX}10`]: {
+        activeMode: 'inspect',
+        pickerActive: false,
+        floatingPanelOpen: false,
+        lastSelection: staleSelection,
+        url: 'https://example.com/old-page',
+      },
+    });
+
+    let currentTabUrl = 'https://example.com/new-page';
+    let runtimeListener:
+      | ((message: unknown, sender: { tab?: { id?: number } }) => void)
+      | undefined;
+    let tabUpdatedListener:
+      | ((tabId: number, changeInfo: { status?: string; url?: string }) => void)
+      | undefined;
+
+    (globalThis as Record<string, unknown>)['browser'] = {
+      storage: { local: localArea, session: sessionArea },
+      tabs: {
+        query: vi.fn(async () => [{ id: 10, url: currentTabUrl, windowId: 1 }]),
+        sendMessage: vi.fn(async () => ({
+          ok: true,
+          data: { ready: true, pickerActive: false, floatingPanelOpen: true },
+        })),
+        onActivated: { addListener: vi.fn(), removeListener: vi.fn() },
+        onUpdated: {
+          addListener: vi.fn((fn) => {
+            tabUpdatedListener = fn;
+          }),
+          removeListener: vi.fn(),
+        },
+      },
+      runtime: {
+        onMessage: {
+          addListener: vi.fn((fn) => {
+            runtimeListener = fn;
+          }),
+          removeListener: vi.fn(),
+        },
+      },
+    };
+
+    const observedStatuses: string[] = [];
+    let latestState: ScopeBridgeState | null = null;
+
+    function BridgeProbe() {
+      const state = useScopeBridge();
+      latestState = state;
+      observedStatuses.push(state.status);
+      return <div data-status={state.status} />;
+    }
+
+    await act(async () => {
+      root.render(<BridgeProbe />);
+    });
+
+    // 1. После подключения: status === 'ready', floatingPanelOpen синхронизирован из PING,
+    //    а устаревший selection от другого URL не восстановлен
+    expect(latestState!.status).toBe('ready');
+    expect(latestState!.floatingPanelOpen).toBe(true);
+    expect(latestState!.selection).toBeNull();
+
+    // 2. FLOATING_PANEL_STATE_CHANGED (open: false) обновляет floatingPanelOpen в Side Panel
+    await act(async () => {
+      runtimeListener?.({ type: 'FLOATING_PANEL_STATE_CHANGED', open: false }, { tab: { id: 10 } });
+    });
+    expect(latestState!.floatingPanelOpen).toBe(false);
+
+    // 3. SPA-навигация (tabs.onUpdated) на уже готовой вкладке не переводит status обратно в 'loading'
+    observedStatuses.length = 0;
+    currentTabUrl = 'https://example.com/new-page#section';
+    await act(async () => {
+      tabUpdatedListener?.(10, { url: currentTabUrl });
+    });
+
+    expect(latestState!.status).toBe('ready');
+    expect(latestState!.tabUrl).toBe('https://example.com/new-page#section');
+    expect(observedStatuses).not.toContain('loading');
   });
 });

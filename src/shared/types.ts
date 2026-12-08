@@ -151,6 +151,7 @@ export interface TabSessionState {
   pickerActive: boolean;
   floatingPanelOpen: boolean;
   lastSelection?: InspectPayload;
+  url?: string;
 }
 
 /**
@@ -176,6 +177,7 @@ export type ScopeMessage =
   | { type: 'TOGGLE_FLOATING_PANEL'; open?: boolean }
   | { type: 'ELEMENT_SELECTED'; payload: InspectPayload }
   | { type: 'PICKER_STATE_CHANGED'; active: boolean }
+  | { type: 'FLOATING_PANEL_STATE_CHANGED'; open: boolean }
   | { type: 'OPEN_SIDEPANEL' };
 
 /**

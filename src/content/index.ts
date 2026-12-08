@@ -167,6 +167,9 @@ export function initContentScript(): void {
       onOpenSidePanel: () => {
         void sendRuntimeNotification({ type: 'OPEN_SIDEPANEL' });
       },
+      onClose: () => {
+        void sendRuntimeNotification({ type: 'FLOATING_PANEL_STATE_CHANGED', open: false });
+      },
     },
     document,
     window,
@@ -217,7 +220,11 @@ export function initContentScript(): void {
         case 'PING': {
           sendResponse({
             ok: true,
-            data: { ready: true, pickerActive: picker?.isActive() ?? false },
+            data: {
+              ready: true,
+              pickerActive: picker?.isActive() ?? false,
+              floatingPanelOpen: floatingPanel.isOpen(),
+            },
           });
           return true;
         }

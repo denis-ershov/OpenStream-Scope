@@ -125,7 +125,8 @@ export function isInspectablePageUrl(url?: string): boolean {
 }
 
 /**
- * Строит origin-паттерн для `permissions.request` (вида `https://example.com/*`).
+ * Строит origin-паттерн для `permissions.request` без порта (вида `https://example.com/*`),
+ * чтобы запрос разрешений корректно работал в Firefox MV3 на `localhost:3000` и нестандартных портах.
  */
 export function buildOriginPattern(url?: string): string | null {
   if (!url) {
@@ -136,7 +137,7 @@ export function buildOriginPattern(url?: string): string | null {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
       return null;
     }
-    return `${parsed.origin}/*`;
+    return `${parsed.protocol}//${parsed.hostname}/*`;
   } catch {
     return null;
   }
@@ -233,7 +234,14 @@ export function useScopeBridge(): ScopeBridgeState {
   const [isRequestingPermission, setIsRequestingPermission] = useState<boolean>(false);
 
   const activeTabIdRef = useRef<number | null>(null);
+  const activeTabUrlRef = useRef<string>('');
+  const statusRef = useRef<BridgeStatus>('loading');
   const connectRequestIdRef = useRef<number>(0);
+
+  const updateStatus = useCallback((nextStatus: BridgeStatus) => {
+    statusRef.current = nextStatus;
+    setStatus(nextStatus);
+  }, []);
 
   const persistSessionPatch = useCallback(
     (patch: Parameters<typeof setTabSessionState>[1]) => {
@@ -266,145 +274,159 @@ export function useScopeBridge(): ScopeBridgeState {
       } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         if (isPermissionErrorMessage(detail)) {
-          setStatus('no-permission');
+          updateStatus('no-permission');
           setErrorMessage(detail);
         }
         return { ok: false, error: detail };
       }
     },
-    [],
+    [updateStatus],
   );
 
-  const connectToActiveTab = useCallback(async () => {
-    const requestId = ++connectRequestIdRef.current;
-    setStatus('loading');
-    setErrorMessage(null);
+  const connectToActiveTab = useCallback(
+    async (options?: { silent?: boolean }) => {
+      const requestId = ++connectRequestIdRef.current;
+      const shouldKeepReady = options?.silent === true && statusRef.current === 'ready';
+      if (!shouldKeepReady) {
+        updateStatus('loading');
+      }
+      setErrorMessage(null);
 
-    const apis = getBrowserApis();
-    if (typeof apis.tabs?.query !== 'function') {
-      if (requestId !== connectRequestIdRef.current) {
+      const apis = getBrowserApis();
+      if (typeof apis.tabs?.query !== 'function') {
+        if (requestId !== connectRequestIdRef.current) {
+          return;
+        }
+        updateStatus('error');
+        setErrorMessage('API вкладок браузера (tabs.query) недоступно.');
         return;
       }
-      setStatus('error');
-      setErrorMessage('API вкладок браузера (tabs.query) недоступно.');
-      return;
-    }
 
-    let activeTab: BrowserTabInfo | undefined;
-    try {
-      const tabs = await apis.tabs.query({ active: true, currentWindow: true });
-      activeTab = tabs[0];
-    } catch (error) {
-      if (requestId !== connectRequestIdRef.current) {
-        return;
-      }
-      setStatus('error');
-      setErrorMessage(error instanceof Error ? error.message : String(error));
-      return;
-    }
-
-    if (requestId !== connectRequestIdRef.current) {
-      return;
-    }
-
-    const nextTabId = typeof activeTab?.id === 'number' ? activeTab.id : null;
-    const nextUrl = typeof activeTab?.url === 'string' ? activeTab.url : '';
-
-    activeTabIdRef.current = nextTabId;
-    setTabId(nextTabId);
-    setTabUrl(nextUrl);
-    setHostname(extractHostname(nextUrl));
-    setOriginPattern(buildOriginPattern(nextUrl));
-
-    if (nextTabId === null || !isInspectablePageUrl(nextUrl)) {
-      setSelection(null);
-      setPickerActive(false);
-      setFloatingPanelOpen(false);
-      setStatus('restricted');
-      return;
-    }
-
-    // Восстанавливаем сохранённое состояние сессии текущей вкладки
-    try {
-      const session = await getTabSessionState(nextTabId);
-      if (requestId !== connectRequestIdRef.current) {
-        return;
-      }
-      setActiveMode(session.activeMode);
-      setPickerActive(session.pickerActive);
-      setFloatingPanelOpen(session.floatingPanelOpen);
-      setSelection(session.lastSelection ?? null);
-    } catch {
-      if (requestId !== connectRequestIdRef.current) {
-        return;
-      }
-      setSelection(null);
-      setPickerActive(false);
-      setFloatingPanelOpen(false);
-    }
-
-    // Проверяем, загружен ли Content Script (PING)
-    let isReady = false;
-    if (typeof apis.tabs?.sendMessage === 'function') {
+      let activeTab: BrowserTabInfo | undefined;
       try {
-        const pingRaw = await apis.tabs.sendMessage(nextTabId, { type: 'PING' });
-        if (requestId !== connectRequestIdRef.current) {
-          return;
-        }
-        const ping = normalizeScopeResponse<{ ready?: boolean; pickerActive?: boolean }>(
-          pingRaw,
-          'Нет ответа на PING',
-        );
-        if (ping.ok) {
-          isReady = true;
-          if (typeof ping.data?.pickerActive === 'boolean') {
-            setPickerActive(ping.data.pickerActive);
-          }
-        }
-      } catch {
-        // Content Script ещё не подключён — попробуем инжектировать
-      }
-    }
-
-    if (!isReady) {
-      if (typeof apis.scripting?.executeScript !== 'function') {
-        if (requestId !== connectRequestIdRef.current) {
-          return;
-        }
-        setStatus('error');
-        setErrorMessage('API scripting.executeScript недоступно в текущем окружении.');
-        return;
-      }
-
-      try {
-        await apis.scripting.executeScript({
-          target: { tabId: nextTabId },
-          files: ['content/index.js'],
-        });
-        if (requestId !== connectRequestIdRef.current) {
-          return;
-        }
-        isReady = true;
+        const tabs = await apis.tabs.query({ active: true, currentWindow: true });
+        activeTab = tabs[0];
       } catch (error) {
         if (requestId !== connectRequestIdRef.current) {
           return;
         }
-        const detail = error instanceof Error ? error.message : String(error);
-        if (isPermissionErrorMessage(detail)) {
-          setStatus('no-permission');
-          setErrorMessage(null);
-        } else {
-          setStatus('error');
-          setErrorMessage(`Не удалось подключиться к странице: ${detail}`);
-        }
+        updateStatus('error');
+        setErrorMessage(error instanceof Error ? error.message : String(error));
         return;
       }
-    }
 
-    if (requestId === connectRequestIdRef.current && isReady) {
-      setStatus('ready');
-    }
-  }, []);
+      if (requestId !== connectRequestIdRef.current) {
+        return;
+      }
+
+      const nextTabId = typeof activeTab?.id === 'number' ? activeTab.id : null;
+      const nextUrl = typeof activeTab?.url === 'string' ? activeTab.url : '';
+
+      activeTabIdRef.current = nextTabId;
+      activeTabUrlRef.current = nextUrl;
+      setTabId(nextTabId);
+      setTabUrl(nextUrl);
+      setHostname(extractHostname(nextUrl));
+      setOriginPattern(buildOriginPattern(nextUrl));
+
+      if (nextTabId === null || !isInspectablePageUrl(nextUrl)) {
+        setSelection(null);
+        setPickerActive(false);
+        setFloatingPanelOpen(false);
+        updateStatus('restricted');
+        return;
+      }
+
+      // Восстанавливаем сохранённое состояние сессии текущей вкладки (selection — только для того же URL)
+      try {
+        const session = await getTabSessionState(nextTabId);
+        if (requestId !== connectRequestIdRef.current) {
+          return;
+        }
+        setActiveMode(session.activeMode);
+        setPickerActive(session.pickerActive);
+        setFloatingPanelOpen(session.floatingPanelOpen);
+        const canRestoreSelection = !session.url || session.url === nextUrl;
+        setSelection(canRestoreSelection ? (session.lastSelection ?? null) : null);
+      } catch {
+        if (requestId !== connectRequestIdRef.current) {
+          return;
+        }
+        setSelection(null);
+        setPickerActive(false);
+        setFloatingPanelOpen(false);
+      }
+
+      // Проверяем, загружен ли Content Script (PING)
+      let isReady = false;
+      if (typeof apis.tabs?.sendMessage === 'function') {
+        try {
+          const pingRaw = await apis.tabs.sendMessage(nextTabId, { type: 'PING' });
+          if (requestId !== connectRequestIdRef.current) {
+            return;
+          }
+          const ping = normalizeScopeResponse<{
+            ready?: boolean;
+            pickerActive?: boolean;
+            floatingPanelOpen?: boolean;
+          }>(pingRaw, 'Нет ответа на PING');
+          if (ping.ok) {
+            isReady = true;
+            if (typeof ping.data?.pickerActive === 'boolean') {
+              setPickerActive(ping.data.pickerActive);
+            }
+            if (typeof ping.data?.floatingPanelOpen === 'boolean') {
+              setFloatingPanelOpen(ping.data.floatingPanelOpen);
+            }
+          }
+        } catch {
+          // Content Script ещё не подключён — попробуем инжектировать
+        }
+      }
+
+      if (!isReady) {
+        if (typeof apis.scripting?.executeScript !== 'function') {
+          if (requestId !== connectRequestIdRef.current) {
+            return;
+          }
+          updateStatus('error');
+          setErrorMessage('API scripting.executeScript недоступно в текущем окружении.');
+          return;
+        }
+
+        try {
+          await apis.scripting.executeScript({
+            target: { tabId: nextTabId },
+            files: ['content/index.js'],
+          });
+          if (requestId !== connectRequestIdRef.current) {
+            return;
+          }
+          setPickerActive(false);
+          setFloatingPanelOpen(false);
+          isReady = true;
+        } catch (error) {
+          if (requestId !== connectRequestIdRef.current) {
+            return;
+          }
+          const detail = error instanceof Error ? error.message : String(error);
+          if (isPermissionErrorMessage(detail)) {
+            updateStatus('no-permission');
+            setErrorMessage(null);
+          } else {
+            updateStatus('error');
+            setErrorMessage(`Не удалось подключиться к странице: ${detail}`);
+          }
+          return;
+        }
+      }
+
+      if (requestId === connectRequestIdRef.current && isReady) {
+        updateStatus('ready');
+      }
+    },
+    [updateStatus],
+  );
 
   useEffect(() => {
     void connectToActiveTab();
@@ -424,12 +446,14 @@ export function useScopeBridge(): ScopeBridgeState {
         return;
       }
 
-      // Фоновый скрипт уже сохраняет ELEMENT_SELECTED и PICKER_STATE_CHANGED в storage.session,
-      // поэтому здесь обновляем только локальное React-состояние во избежание гонки записей.
+      // Фоновый скрипт уже сохраняет события состояния в storage.session,
+      // поэтому здесь обновляем только локальное React-состояние.
       if (rawMessage.type === 'ELEMENT_SELECTED') {
         setSelection(rawMessage.payload);
       } else if (rawMessage.type === 'PICKER_STATE_CHANGED') {
         setPickerActive(rawMessage.active);
+      } else if (rawMessage.type === 'FLOATING_PANEL_STATE_CHANGED') {
+        setFloatingPanelOpen(rawMessage.open);
       }
     };
 
@@ -445,7 +469,7 @@ export function useScopeBridge(): ScopeBridgeState {
         return;
       }
       if (changeInfo.status === 'complete' || typeof changeInfo.url === 'string') {
-        void connectToActiveTab();
+        void connectToActiveTab({ silent: true });
       }
     };
 
@@ -472,17 +496,15 @@ export function useScopeBridge(): ScopeBridgeState {
     const res = await sendToActiveTab<{ active: boolean }>({ type: 'START_PICKER' });
     if (res.ok) {
       setPickerActive(true);
-      persistSessionPatch({ pickerActive: true });
     }
-  }, [sendToActiveTab, persistSessionPatch]);
+  }, [sendToActiveTab]);
 
   const stopPicker = useCallback(async () => {
     const res = await sendToActiveTab<{ active: boolean }>({ type: 'STOP_PICKER' });
     if (res.ok) {
       setPickerActive(false);
-      persistSessionPatch({ pickerActive: false });
     }
-  }, [sendToActiveTab, persistSessionPatch]);
+  }, [sendToActiveTab]);
 
   const selectByPath = useCallback(
     async (nodePath: number[]) => {
@@ -492,7 +514,10 @@ export function useScopeBridge(): ScopeBridgeState {
       });
       if (res.ok) {
         setSelection(res.data);
-        persistSessionPatch({ lastSelection: res.data });
+        persistSessionPatch({
+          lastSelection: res.data,
+          ...(activeTabUrlRef.current ? { url: activeTabUrlRef.current } : {}),
+        });
       }
     },
     [sendToActiveTab, persistSessionPatch],
@@ -607,6 +632,8 @@ export function useScopeBridge(): ScopeBridgeState {
       });
   }, [originPattern, connectToActiveTab]);
 
+  const reconnect = useCallback(() => connectToActiveTab(), [connectToActiveTab]);
+
   return {
     status,
     tabId,
@@ -620,7 +647,7 @@ export function useScopeBridge(): ScopeBridgeState {
     selection,
     isRequestingPermission,
     setMode,
-    reconnect: connectToActiveTab,
+    reconnect,
     startPicker,
     stopPicker,
     selectByPath,

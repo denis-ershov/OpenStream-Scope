@@ -74,7 +74,7 @@ function createManifest(target, version) {
       browser_specific_settings: {
         gecko: {
           id: 'openstream-scope@openstream.dev',
-          strict_min_version: '121.0',
+          strict_min_version: '128.0',
         },
       },
     };

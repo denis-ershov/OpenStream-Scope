@@ -445,4 +445,41 @@ describe('Content Script: интеграция FloatingPanel с TOGGLE_FLOATING_
     const closeRes = dispatchRuntimeMessage({ type: 'TOGGLE_FLOATING_PANEL', open: false });
     expect(closeRes.response).toEqual({ ok: true, data: { open: false } });
   });
+
+  it('отправляет FLOATING_PANEL_STATE_CHANGED при закрытии панели пользователем и отражает состояние в PING', () => {
+    initContentScript();
+
+    // Изначально панель закрыта — PING возвращает floatingPanelOpen: false
+    const pingClosed = dispatchRuntimeMessage({ type: 'PING' });
+    expect(pingClosed.response).toEqual({
+      ok: true,
+      data: { ready: true, pickerActive: false, floatingPanelOpen: false },
+    });
+
+    // Открываем панель — PING возвращает floatingPanelOpen: true
+    dispatchRuntimeMessage({ type: 'TOGGLE_FLOATING_PANEL', open: true });
+    const pingOpen = dispatchRuntimeMessage({ type: 'PING' });
+    expect(pingOpen.response).toEqual({
+      ok: true,
+      data: { ready: true, pickerActive: false, floatingPanelOpen: true },
+    });
+
+    // Пользователь нажимает кнопку закрытия «×» — Content Script отправляет FLOATING_PANEL_STATE_CHANGED
+    const { shadow } = getOrCreateScopeHost(document);
+    const closeBtn = shadow.querySelector(
+      'button[aria-label="Закрыть плавающую панель"]',
+    ) as HTMLButtonElement;
+    closeBtn.click();
+
+    expect(sendMessageMock).toHaveBeenCalledWith({
+      type: 'FLOATING_PANEL_STATE_CHANGED',
+      open: false,
+    });
+
+    const pingAfterClose = dispatchRuntimeMessage({ type: 'PING' });
+    expect(pingAfterClose.response).toEqual({
+      ok: true,
+      data: { ready: true, pickerActive: false, floatingPanelOpen: false },
+    });
+  });
 });

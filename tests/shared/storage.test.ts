@@ -306,4 +306,76 @@ describe('Состояние сессии вкладки (storage.session с ф�
     await clearTabSessionState(99);
     expect(localMock.store.has(`${SESSION_STATE_PREFIX}99`)).toBe(false);
   });
+
+  it('сериализует конкурентные вызовы setTabSessionState для одной вкладки без потери полей', async () => {
+    // Искусственно добавляем асинхронную задержку в get/set для воспроизведения гонки read-modify-write
+    const delayedStore = new Map<string, unknown>();
+    const delayedSessionMock = {
+      get: vi.fn(async (key: string) => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        return delayedStore.has(key) ? { [key]: delayedStore.get(key) } : {};
+      }),
+      set: vi.fn(async (items: Record<string, unknown>) => {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        for (const [k, v] of Object.entries(items)) {
+          delayedStore.set(k, v);
+        }
+      }),
+      remove: vi.fn(async (key: string) => {
+        delayedStore.delete(key);
+      }),
+    };
+
+    (globalThis as Record<string, unknown>)['chrome'] = {
+      storage: {
+        local: localMock,
+        session: delayedSessionMock,
+      },
+    };
+
+    const fakeSelection: InspectPayload = {
+      summary: {
+        tag: 'button',
+        id: 'buy',
+        classes: ['primary'],
+        attributes: {},
+        textPreview: 'Купить',
+        childCount: 0,
+        pathIndex: 0,
+        selectorHint: 'button#buy.primary',
+      },
+      ancestors: [],
+      tree: {
+        summary: {
+          tag: 'button',
+          id: 'buy',
+          classes: ['primary'],
+          attributes: {},
+          textPreview: 'Купить',
+          childCount: 0,
+          pathIndex: 0,
+          selectorHint: 'button#buy.primary',
+        },
+        nodePath: [0],
+        isSelected: true,
+        children: [],
+      },
+      nodePath: [0],
+      cssSelectors: [],
+      xpathSelectors: [],
+    };
+
+    await setTabSessionState(1, { pickerActive: true, floatingPanelOpen: true });
+
+    await Promise.all([
+      setTabSessionState(1, { pickerActive: false }),
+      setTabSessionState(1, { lastSelection: fakeSelection, url: 'https://example.com/item' }),
+    ]);
+
+    const finalState = await getTabSessionState(1);
+    expect(finalState.pickerActive).toBe(false);
+    expect(finalState.floatingPanelOpen).toBe(true);
+    expect(finalState.lastSelection?.summary.id).toBe('buy');
+    expect(finalState.url).toBe('https://example.com/item');
+  });
 });

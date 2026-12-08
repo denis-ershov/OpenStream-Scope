@@ -289,7 +289,10 @@ describe('Content Script: buildInspectPayload и initContentScript', () => {
 
     const ping = dispatchRuntimeMessage({ type: 'PING' });
     expect(ping.ret).toBe(true);
-    expect(ping.response).toEqual({ ok: true, data: { ready: true, pickerActive: false } });
+    expect(ping.response).toEqual({
+      ok: true,
+      data: { ready: true, pickerActive: false, floatingPanelOpen: false },
+    });
 
     const start = dispatchRuntimeMessage({ type: 'START_PICKER' });
     expect(start.response).toEqual({ ok: true, data: { active: true } });
