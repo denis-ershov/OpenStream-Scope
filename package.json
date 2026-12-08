@@ -3,7 +3,27 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Кросс-браузерное расширение (Chrome/Firefox MV3) для визуального исследования DOM, генерации селекторов и локального извлечения данных",
+  "license": "GPL-3.0",
+  "description": "Кросс-браузерное расширение (Chrome/Firefox MV3) для визуального исследования DOM, поиска по примерам и локального извлечения данных",
+  "homepage": "https://github.com/denis-ershov/OpenStream-Scope#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/denis-ershov/OpenStream-Scope.git"
+  },
+  "bugs": {
+    "url": "https://github.com/denis-ershov/OpenStream-Scope/issues"
+  },
+  "keywords": [
+    "chrome-extension",
+    "firefox-addon",
+    "manifest-v3",
+    "web-extension",
+    "dom-inspector",
+    "css-selector",
+    "xpath",
+    "web-scraping",
+    "data-extraction"
+  ],
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
