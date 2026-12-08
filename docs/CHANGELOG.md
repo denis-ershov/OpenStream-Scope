@@ -2,6 +2,30 @@
 
 Все значимые изменения проекта фиксируются в этом файле.
 
+## [0.1.0] — 2026-12-08 (MVP Release)
+
+### Первый релиз OpenStream Scope MVP (Chrome MV3 и Firefox MV3)
+
+- **Ключевые файлы и модули релиза:**
+  - Ядро: `src/core/dom/inspector.ts`, `src/core/selectors/{css-generator.ts,xpath-generator.ts,evaluator.ts}`, `src/core/extractors/{registry.ts,link-extractor.ts,basic-extractors.ts,runner.ts}`
+  - Общий слой и хранилище: `src/shared/{browser.ts,types.ts,schema-validation.ts,storage.ts}`
+  - Content Script и Shadow DOM: `src/content/{overlay.ts,picker.ts,floating-panel.ts,index.ts}`
+  - Background: `src/background/index.ts`
+  - Side Panel UI: `src/ui/styles/tokens.css`, `src/ui/sidepanel/{index.html,main.tsx,App.tsx}`, `src/ui/sidepanel/hooks/useScopeBridge.ts`, `src/ui/sidepanel/components/{InspectTab.tsx,DiscoverTab.tsx,RulesTab.tsx,StatusStates.tsx}`
+  - Инфраструктура и сборка: `scripts/{build.mjs,generate-icons.mjs,generate-manifest.mjs}`, `package.json`, `tsconfig.json`, `vite.config.ts`, `vitest.config.ts`
+  - Документация: `README.md`, `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `docs/CHANGELOG.md`, `CHROMEWEBSTORE.md`
+- **Описание изменений:**
+  - Завершён и объединён полный MVP-функционал OpenStream Scope (Tasks 1–10):
+    - Кросс-браузерная сборка Chrome MV3 (`dist/chrome`) и Firefox MV3 (`dist/firefox`) с минимальными правами (`activeTab`, `scripting`, `storage`, `tabs`, `sidePanel` для Chrome, `sidebar_action` и `gecko` для Firefox, `optional_host_permissions`).
+    - Чистое тестируемое ядро инспекции DOM, генерации устойчивых CSS/XPath-селекторов, безопасного вычисления селекторов и модульного реестра 6 экстракторов (`link`, `image`, `text`, `attribute`, `data-attribute`, `html`).
+    - Изолированный Shadow DOM (`[data-openstream-scope-root]`) для визуальной подсветки (`ScopeOverlay`), интерактивного пикера (`ElementPicker`) и перетаскиваемой плавающей панели (`FloatingPanel`) без модификации DOM целевого сайта.
+    - Stateless Background Service Worker с ленивой инъекцией Content Script, защитой системных страниц и магазинов расширений, и локальным хранением схем (`storage.local`) и сессий (`storage.session`).
+    - Адаптивный Side Panel UI (от 320 px) с режимами `Inspect`, `Discover` и `Rules`, валидируемым импортом/экспортом JSON-схем (`schemaVersion: 1`) и полным набором состояний интерфейса.
+    - Финализированы `README.md`, `docs/ARCHITECTURE.md`, `docs/CHANGELOG.md` и подготовлена карточка `CHROMEWEBSTORE.md` для публикации.
+  - Пройдены проверки: `pnpm typecheck`, 13 тестовых наборов (135/135 тестов в `Vitest`), `pnpm build` и чеклист MV3 для `dist/chrome` и `dist/firefox`.
+- **Обоснование:** выпуск стабильной версии `0.1.0` (MVP) с полностью синхронизированной документацией и готовыми сборочными артефактами.
+- **Миграции / Breaking changes / Откат:** миграции не требуются (первичный релиз схемы `schemaVersion: 1`); откат выполняется через `git revert` соответствующего коммита или переключение на предыдущий тег/коммит.
+
 ## [0.1.0-dev] — 2026-12-08 (Task 9)
 
 ### Плавающая панель быстрого инспектирования (FloatingPanel) в Shadow DOM
@@ -21,6 +45,54 @@
 - **Обоснование:** быстрый доступ к выбору элементов, копированию селекторов и открытию Side Panel прямо поверх инспектируемой страницы без вмешательства в её DOM и стили.
 - **Миграции / Breaking changes / Откат:** миграции не требуются; откат через `git revert` соответствующего коммита.
 
+## [0.1.0-dev] — 2026-12-08 (Task 8)
+
+### Дизайн-система и Side Panel UI (`Inspect`, `Discover`, `Rules`)
+
+- **Изменённые и созданные файлы:**
+  - `src/ui/styles/tokens.css`
+  - `src/ui/sidepanel/{index.html,main.tsx,App.tsx}`
+  - `src/ui/sidepanel/hooks/useScopeBridge.ts`
+  - `src/ui/sidepanel/components/{InspectTab.tsx,DiscoverTab.tsx,RulesTab.tsx,StatusStates.tsx}`
+  - `tests/ui/sidepanel.test.tsx`
+- **Описание изменений:**
+  - Создана тёмная дизайн-система (`tokens.css`) и адаптивный Mobile-First UI от 320 px с вкладками `Inspect`, `Discover`, `Rules`.
+  - Реализован хук `useScopeBridge` для подключения к активной вкладке, переключения вкладок, запроса опциональных прав доступа на сайт и синхронизации состояния сессии без гонок в `storage.session`.
+  - Реализованы компоненты `InspectTab` (информация об элементе, дерево DOM, кандидаты селекторов, подсветка и передача черновика в `Rules`), `DiscoverTab` (поиск ссылок/изображений/текстов и быстрое создание правила), `RulesTab` (конструктор правил, локальные схемы, предпросмотр, экспорт/импорт JSON) и состояния `StatusStates`.
+  - Добавлены UI-тесты в `tests/ui/sidepanel.test.tsx`.
+- **Обоснование:** предоставление пользователю единой и понятной рабочей панели для всего цикла Inspect → Select → Extract.
+- **Миграции / Breaking changes / Откат:** миграции не требуются; откат через `git revert` соответствующего коммита.
+
+## [0.1.0-dev] — 2026-12-08 (Task 7)
+
+### Локальное хранилище правил и stateless Background Service Worker
+
+- **Изменённые и созданные файлы:**
+  - `src/shared/storage.ts`
+  - `src/background/index.ts`
+  - `tests/shared/storage.test.ts`
+  - `tests/background/background.test.ts`
+- **Описание изменений:**
+  - Реализовано хранилище схем в `storage.local` (`listSchemas`, `listSchemasForUrl`, `saveSchema`, `deleteSchema`, `matchesDomainPattern`) и эфемерного состояния вкладок в `storage.session` (`getTabSessionState`, `setTabSessionState`, `clearTabSessionState`).
+  - Реализован stateless Background Worker (`initBackground`, `ensureContentScript`, `isInspectableUrl`) для Chrome Side Panel и Firefox Sidebar Action с маршрутизацией сообщений и очисткой состояния при закрытии вкладки.
+  - Добавлены unit-тесты в `tests/shared/storage.test.ts` и `tests/background/background.test.ts`.
+- **Обоснование:** надёжная работа MV3-воркера при выгрузке браузером и безопасное локальное хранение пользовательских схем.
+- **Миграции / Breaking changes / Откат:** миграции не требуются; откат через `git revert` соответствующего коммита.
+
+## [0.1.0-dev] — 2026-12-08 (Task 6)
+
+### Shadow DOM Overlay, ElementPicker и Content Script
+
+- **Изменённые и созданные файлы:**
+  - `src/content/{overlay.ts,picker.ts,index.ts}`
+  - `tests/content/{overlay.test.ts,picker.test.ts}`
+- **Описание изменений:**
+  - Реализован `ScopeOverlay` в изолированном Shadow DOM (`[data-openstream-scope-root]`) с батчированием через `requestAnimationFrame` и SVG-подсветкой до 250 совпадений.
+  - Реализован `ElementPicker` с перехватом событий в фазе capture, сбросом hover, клавиатурной навигацией (`ArrowUp`, `ArrowDown`, `Enter`, `Escape`) и изоляцией внутреннего UI через `composedPath()`.
+  - Реализован `initContentScript` с защитой от повторной инъекции и обработкой `ScopeMessage`.
+- **Обоснование:** визуальный выбор элементов и проверка селекторов на живых страницах без вмешательства в DOM и стили сайта.
+- **Миграции / Breaking changes / Откат:** миграции не требуются; откат через `git revert` соответствующего коммита.
+
 ## [0.1.0-dev] — 2026-12-08 (Task 5)
 
 ### Модульный реестр экстракторов и поиск ссылок/данных
@@ -37,8 +109,21 @@
   - Реализовано безопасное разрешение URL (`resolveSafeUrl`) с отклонением `javascript:`, `vbscript:` и `data:text/html`, плагин `linkExtractorPlugin` и функция `discoverLinksInContainer` с дедупликацией и исключением `[data-openstream-scope-root]`.
   - Реализованы базовые экстракторы (`image` с поддержкой `srcset`, `text` с нормализацией пробелов, `attribute`, `data-attribute`, `html` с обрезкой свыше 50 КБ без исполнения) и `discoverInContainer` для вкладки Discover.
   - Реализованы `runExtractionRule` и `runExtractionSchema` с поддержкой `scopeSelector`, `excludeSelector`, безопасной обработкой ошибок и ограничением предпросмотра (`limit = 200`, `totalMatched`, `truncated`).
-  - Добавлено 19 unit-тестов в `tests/core/extractors.test.ts`, включая проверку Review Focus #5 (500+ совпадений и XSS-строки).
+  - Добавлено 19 unit-тестов в `tests/core/extractors.test.ts`, включая проверку больших выборок (500+ совпадений) и XSS-строк.
 - **Обоснование:** изолированный и расширяемый движок извлечения данных без зависимостей от браузерных API.
+- **Миграции / Breaking changes / Откат:** миграции не требуются; откат через `git revert` соответствующего коммита.
+
+## [0.1.0-dev] — 2026-12-08 (Task 4)
+
+### Генераторы устойчивых CSS/XPath-селекторов и безопасный evaluator
+
+- **Изменённые и созданные файлы:**
+  - `src/core/selectors/{css-generator.ts,xpath-generator.ts,evaluator.ts}`
+  - `tests/core/{css-generator.test.ts,xpath-generator.test.ts,evaluator.test.ts}`
+- **Описание изменений:**
+  - Реализованы `generateCssSelectors` (фильтрация нестабильных ID/классов — UUID, React `useId`, CSS-in-JS, хеши; приоритетные атрибуты; `unique`/`relative`/`general` стратегии) и `generateXPathSelectors` (безопасное экранирование кавычек `escapeXPathLiteral`, поддержка SVG `local-name()`).
+  - Реализован безопасный `evaluateSelector` с проверкой синтаксиса CSS/XPath, фильтрацией элементов внутреннего хоста `[data-openstream-scope-root]` и обработкой `excludeSelector` без выброса неперехваченных исключений.
+- **Обоснование:** формирование надёжных, читаемых селекторов и их безопасная проверка в браузерном и тестовом DOM.
 - **Миграции / Breaking changes / Откат:** миграции не требуются; откат через `git revert` соответствующего коммита.
 
 ## [0.1.0-dev] — 2026-12-08 (Task 3)
@@ -77,7 +162,7 @@
 - **Обоснование:** единый строгий контракт между Content Script, Background и Side Panel и безопасный импорт пользовательских JSON-схем.
 - **Миграции / Breaking changes / Откат:** миграции не требуются; откат через `git revert` соответствующего коммита.
 
-## [0.1.0-dev] — 2026-12-08
+## [0.1.0-dev] — 2026-12-08 (Task 1)
 
 ### Инициализация кросс-браузерного каркаса OpenStream Scope (Chrome/Firefox MV3)
 
@@ -87,7 +172,6 @@
   - `src/shared/browser.ts`
   - `tests/shared/manifest.test.ts`
   - `docs/SPEC.md`, `docs/ARCHITECTURE.md`, `docs/CHANGELOG.md`
-  - `docs/superpowers/plans/2026-12-08-openstream-scope-mvp.md`
 - **Описание изменений:**
   - Настроен TypeScript 5 (`strict: true`, `noUncheckedIndexedAccess: true`), Vite 6, React 19, Tailwind CSS v4 и Vitest с `happy-dom`.
   - Реализован кроссплатформенный оркестратор сборки `scripts/build.mjs` для Chrome MV3 (`dist/chrome`) и Firefox MV3 (`dist/firefox`), совместимый с Windows PowerShell.
