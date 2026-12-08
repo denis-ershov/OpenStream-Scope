@@ -2,6 +2,26 @@
 
 Все значимые изменения проекта фиксируются в этом файле.
 
+## [0.1.0-dev] — 2026-12-08 (Task 5)
+
+### Модульный реестр экстракторов и поиск ссылок/данных
+
+- **Изменённые и созданные файлы:**
+  - `src/core/extractors/registry.ts`
+  - `src/core/extractors/link-extractor.ts`
+  - `src/core/extractors/basic-extractors.ts`
+  - `src/core/extractors/runner.ts`
+  - `tests/core/extractors.test.ts`
+  - `docs/CHANGELOG.md`
+- **Описание изменений:**
+  - Реализован модульный реестр `ExtractorRegistry` и фабрика `createDefaultExtractorRegistry` со всеми 6 встроенными экстракторами (`link`, `image`, `text`, `attribute`, `data-attribute`, `html`) и поддержкой регистрации пользовательских плагинов.
+  - Реализовано безопасное разрешение URL (`resolveSafeUrl`) с отклонением `javascript:`, `vbscript:` и `data:text/html`, плагин `linkExtractorPlugin` и функция `discoverLinksInContainer` с дедупликацией и исключением `[data-openstream-scope-root]`.
+  - Реализованы базовые экстракторы (`image` с поддержкой `srcset`, `text` с нормализацией пробелов, `attribute`, `data-attribute`, `html` с обрезкой свыше 50 КБ без исполнения) и `discoverInContainer` для вкладки Discover.
+  - Реализованы `runExtractionRule` и `runExtractionSchema` с поддержкой `scopeSelector`, `excludeSelector`, безопасной обработкой ошибок и ограничением предпросмотра (`limit = 200`, `totalMatched`, `truncated`).
+  - Добавлено 19 unit-тестов в `tests/core/extractors.test.ts`, включая проверку Review Focus #5 (500+ совпадений и XSS-строки).
+- **Обоснование:** изолированный и расширяемый движок извлечения данных без зависимостей от браузерных API.
+- **Миграции / Breaking changes / Откат:** миграции не требуются; откат через `git revert` соответствующего коммита.
+
 ## [0.1.0-dev] — 2026-12-08 (Task 3)
 
 ### Изолированный движок анализа DOM и навигации по дереву
