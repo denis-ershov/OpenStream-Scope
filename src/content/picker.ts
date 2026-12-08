@@ -14,6 +14,17 @@ function isElementNode(node: EventTarget | Node | null | undefined): node is Ele
   return Boolean(node && typeof node === 'object' && 'nodeType' in node && (node as Node).nodeType === 1);
 }
 
+function isEditableElement(el: Element | null): boolean {
+  if (!el) {
+    return false;
+  }
+  const tag = el.tagName.toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select') {
+    return true;
+  }
+  return Boolean((el as HTMLElement).isContentEditable);
+}
+
 /**
  * Интерактивный визуальный пикер DOM-элементов на странице.
  * Перехватывает `mousemove`, `click` (в фазе capture) и клавиатурную навигацию
@@ -25,7 +36,8 @@ export class ElementPicker {
   private readonly doc: Document;
 
   private active = false;
-  private currentElement: Element | null = null;
+  private hoveredElement: Element | null = null;
+  private selectedElement: Element | null = null;
 
   constructor(overlay: ScopeOverlay, callbacks?: ElementPickerCallbacks, doc?: Document) {
     this.overlay = overlay;
@@ -34,7 +46,7 @@ export class ElementPicker {
   }
 
   /**
-   * Активирует режим выбора элемента и регистрирует слушатели событий в фазе capture.
+   * Активирует режим выбора элемента, сбрасывает устаревший hover и регистрирует слушатели в фазе capture.
    */
   public start(): void {
     if (this.active) {
@@ -42,6 +54,8 @@ export class ElementPicker {
     }
 
     this.active = true;
+    this.hoveredElement = null;
+
     if (!this.overlay.isMounted()) {
       this.overlay.mount();
     }
@@ -52,7 +66,7 @@ export class ElementPicker {
   }
 
   /**
-   * Выключает режим выбора элемента и полностью снимает все слушатели событий.
+   * Выключает режим выбора элемента, сбрасывает hover-состояние и полностью снимает все слушатели.
    */
   public stop(): void {
     if (!this.active) {
@@ -60,6 +74,8 @@ export class ElementPicker {
     }
 
     this.active = false;
+    this.hoveredElement = null;
+
     this.doc.removeEventListener('mousemove', this.handleMouseMove, true);
     this.doc.removeEventListener('click', this.handleClick, true);
     this.doc.removeEventListener('keydown', this.handleKeyDown, true);
@@ -71,7 +87,7 @@ export class ElementPicker {
   }
 
   public getCurrentElement(): Element | null {
-    return this.currentElement;
+    return this.hoveredElement ?? this.selectedElement;
   }
 
   /**
@@ -82,7 +98,8 @@ export class ElementPicker {
       return;
     }
 
-    this.currentElement = el;
+    this.hoveredElement = null;
+    this.selectedElement = el;
     this.overlay.setHoverTarget(null);
     this.overlay.setSelectedTarget(el);
     this.callbacks.onSelect?.(el);
@@ -130,11 +147,11 @@ export class ElementPicker {
   }
 
   private setHoverElement(el: Element): void {
-    if (this.currentElement === el) {
+    if (this.hoveredElement === el) {
       return;
     }
 
-    this.currentElement = el;
+    this.hoveredElement = el;
     this.overlay.setHoverTarget(el);
     this.callbacks.onHover?.(el);
   }
@@ -168,18 +185,30 @@ export class ElementPicker {
       event.stopImmediatePropagation();
     }
 
-    const target = this.resolvePageElement(event) ?? this.currentElement;
+    const target = this.resolvePageElement(event) ?? this.hoveredElement;
     if (!target || isScopeInternalElement(target)) {
       return;
     }
 
-    this.selectElement(target);
+    // Останавливаем пикер до вызова onSelect, чтобы picker.isActive() === false внутри колбэка
     this.stop();
+    this.selectElement(target);
   };
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (!this.active) {
       return;
+    }
+
+    // Игнорируем клавиши навигации и подтверждения внутри внутреннего UI расширения (Floating Panel)
+    if (this.isEventFromScopeInternal(event)) {
+      if (event.key !== 'Escape') {
+        return;
+      }
+      const rawTarget = isElementNode(event.target) ? event.target : null;
+      if (isEditableElement(rawTarget)) {
+        return;
+      }
     }
 
     if (event.key === 'Escape') {
@@ -193,7 +222,7 @@ export class ElementPicker {
     if (event.key === 'ArrowUp') {
       event.preventDefault();
       event.stopPropagation();
-      const parent = this.currentElement?.parentElement ?? null;
+      const parent = this.hoveredElement?.parentElement ?? null;
       if (parent && !isScopeInternalElement(parent)) {
         this.setHoverElement(parent);
       }
@@ -203,12 +232,12 @@ export class ElementPicker {
     if (event.key === 'ArrowDown') {
       event.preventDefault();
       event.stopPropagation();
-      if (!this.currentElement) {
+      if (!this.hoveredElement) {
         return;
       }
 
-      for (let i = 0; i < this.currentElement.children.length; i++) {
-        const child = this.currentElement.children[i];
+      for (let i = 0; i < this.hoveredElement.children.length; i++) {
+        const child = this.hoveredElement.children[i];
         if (child && !isScopeInternalElement(child)) {
           this.setHoverElement(child);
           break;
@@ -220,10 +249,10 @@ export class ElementPicker {
     if (event.key === 'Enter') {
       event.preventDefault();
       event.stopPropagation();
-      if (this.currentElement && !isScopeInternalElement(this.currentElement)) {
-        const chosen = this.currentElement;
-        this.selectElement(chosen);
+      if (this.hoveredElement && !isScopeInternalElement(this.hoveredElement)) {
+        const chosen = this.hoveredElement;
         this.stop();
+        this.selectElement(chosen);
       }
     }
   };

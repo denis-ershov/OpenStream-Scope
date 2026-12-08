@@ -42,7 +42,7 @@ export function buildInspectPayload(el: Element): InspectPayload {
   };
 }
 
-function sendRuntimeNotification(message: ScopeMessage): void {
+async function sendRuntimeNotification(message: ScopeMessage): Promise<void> {
   try {
     const runtimeApi = extBrowser.runtime as unknown as {
       sendMessage?: (msg: ScopeMessage) => unknown;
@@ -50,14 +50,9 @@ function sendRuntimeNotification(message: ScopeMessage): void {
     if (typeof runtimeApi?.sendMessage !== 'function') {
       return;
     }
-    const result = runtimeApi.sendMessage(message);
-    if (result && typeof (result as Promise<unknown>).catch === 'function') {
-      (result as Promise<unknown>).catch(() => {
-        // Side Panel может быть закрыт — игнорируем ошибку отсутствия получателя
-      });
-    }
+    await runtimeApi.sendMessage(message);
   } catch {
-    // Контекст расширения мог быть перезагружен или канал закрыт
+    // Side Panel может быть закрыт или контекст расширения перезагружен — игнорируем
   }
 }
 
@@ -269,9 +264,11 @@ export function initContentScript(): void {
         }
 
         case 'DISCOVER_IN_SELECTION': {
+          const activeSelected =
+            selectedElement && selectedElement.isConnected ? selectedElement : null;
           const container = rawMessage.nodePath
             ? resolveElementByPath(document, rawMessage.nodePath)
-            : (selectedElement ?? document.body ?? document.documentElement);
+            : (activeSelected ?? document.body ?? document.documentElement);
 
           if (!container) {
             sendResponse({

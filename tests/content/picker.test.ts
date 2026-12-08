@@ -153,6 +153,68 @@ describe('ElementPicker', () => {
     expect(onSelect).not.toHaveBeenCalled();
     expect(clickEvent.defaultPrevented).toBe(false);
   });
+
+  it('сбрасывает hover-состояние между stop() и start(): повторный hover срабатывает, а Enter без hover не выбирает старый элемент', () => {
+    const onHover = vi.fn();
+    let activeInsideOnSelect: boolean | null = null;
+    const onSelect = vi.fn(() => {
+      activeInsideOnSelect = picker.isActive();
+    });
+    const title = document.querySelector('.title')!;
+
+    const picker = new ElementPicker(overlay, { onHover, onSelect }, document);
+    picker.start();
+
+    // Первое наведение и остановка
+    title.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    expect(onHover).toHaveBeenCalledTimes(1);
+    picker.stop();
+
+    // Повторный запуск: Enter без нового наведения не должен выбирать устаревший элемент
+    picker.start();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(picker.isActive()).toBe(true);
+
+    // Повторное наведение на тот же самый элемент должно снова вызвать onHover
+    title.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    expect(onHover).toHaveBeenCalledTimes(2);
+    expect(onHover).toHaveBeenLastCalledWith(title);
+
+    // Подтверждение по Enter: внутри onSelect пикер уже остановлен (isActive() === false)
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(activeInsideOnSelect).toBe(false);
+  });
+
+  it('игнорирует ArrowUp, ArrowDown и Enter, пришедшие изнутри [data-openstream-scope-root]', () => {
+    const onHover = vi.fn();
+    const onSelect = vi.fn();
+    const title = document.querySelector('.title')!;
+
+    const picker = new ElementPicker(overlay, { onHover, onSelect }, document);
+    picker.start();
+
+    title.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    expect(onHover).toHaveBeenCalledTimes(1);
+
+    const { host } = getOrCreateScopeHost(document);
+    const panelInput = document.createElement('input');
+    host.appendChild(panelInput);
+
+    const arrowUpEvent = new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true });
+    panelInput.dispatchEvent(arrowUpEvent);
+    expect(arrowUpEvent.defaultPrevented).toBe(false);
+    expect(onHover).toHaveBeenCalledTimes(1);
+
+    const enterEvent = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    panelInput.dispatchEvent(enterEvent);
+    expect(enterEvent.defaultPrevented).toBe(false);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(picker.isActive()).toBe(true);
+
+    picker.stop();
+  });
 });
 
 describe('Content Script: buildInspectPayload и initContentScript', () => {
