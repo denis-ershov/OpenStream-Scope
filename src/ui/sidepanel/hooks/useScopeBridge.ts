@@ -424,12 +424,12 @@ export function useScopeBridge(): ScopeBridgeState {
         return;
       }
 
+      // Фоновый скрипт уже сохраняет ELEMENT_SELECTED и PICKER_STATE_CHANGED в storage.session,
+      // поэтому здесь обновляем только локальное React-состояние во избежание гонки записей.
       if (rawMessage.type === 'ELEMENT_SELECTED') {
         setSelection(rawMessage.payload);
-        persistSessionPatch({ lastSelection: rawMessage.payload });
       } else if (rawMessage.type === 'PICKER_STATE_CHANGED') {
         setPickerActive(rawMessage.active);
-        persistSessionPatch({ pickerActive: rawMessage.active });
       }
     };
 

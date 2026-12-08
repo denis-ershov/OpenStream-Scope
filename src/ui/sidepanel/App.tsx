@@ -60,6 +60,10 @@ export function App() {
     [bridge],
   );
 
+  const handleConsumeDraftSeed = useCallback(() => {
+    setRuleDraftSeed(null);
+  }, []);
+
   const statusDotClass =
     bridge.status === 'ready'
       ? 'scope-status-dot--ready'
@@ -185,37 +189,42 @@ export function App() {
           />
         ) : null}
 
-        {bridge.status === 'ready' && bridge.activeMode === 'inspect' ? (
-          <InspectTab
-            selection={bridge.selection}
-            pickerActive={bridge.pickerActive}
-            onStartPicker={() => void bridge.startPicker()}
-            onSelectByPath={(nodePath) => void bridge.selectByPath(nodePath)}
-            onHoverByPath={(nodePath) => void bridge.hoverByPath(nodePath)}
-            onHighlightSelector={bridge.highlightSelector}
-            onCreateRuleFromSelector={handleCreateRuleFromSelector}
-          />
-        ) : null}
+        {bridge.status === 'ready' ? (
+          <>
+            <div hidden={bridge.activeMode !== 'inspect'}>
+              <InspectTab
+                selection={bridge.selection}
+                pickerActive={bridge.pickerActive}
+                onStartPicker={() => void bridge.startPicker()}
+                onSelectByPath={(nodePath) => void bridge.selectByPath(nodePath)}
+                onHoverByPath={(nodePath) => void bridge.hoverByPath(nodePath)}
+                onHighlightSelector={bridge.highlightSelector}
+                onCreateRuleFromSelector={handleCreateRuleFromSelector}
+              />
+            </div>
 
-        {bridge.status === 'ready' && bridge.activeMode === 'discover' ? (
-          <DiscoverTab
-            selection={bridge.selection}
-            onDiscover={bridge.discoverInSelection}
-            onHoverByPath={(nodePath) => void bridge.hoverByPath(nodePath)}
-            onCreateRule={handleCreateRuleFromDiscover}
-          />
-        ) : null}
+            <div hidden={bridge.activeMode !== 'discover'}>
+              <DiscoverTab
+                selection={bridge.selection}
+                onDiscover={bridge.discoverInSelection}
+                onHoverByPath={(nodePath) => void bridge.hoverByPath(nodePath)}
+                onCreateRule={handleCreateRuleFromDiscover}
+              />
+            </div>
 
-        {bridge.status === 'ready' && bridge.activeMode === 'rules' ? (
-          <RulesTab
-            tabUrl={bridge.tabUrl}
-            hostname={bridge.hostname}
-            draftSeed={ruleDraftSeed}
-            onRunRule={bridge.runRule}
-            onRunSchema={bridge.runSchema}
-            onHighlightSelector={bridge.highlightSelector}
-            onHoverByPath={(nodePath) => void bridge.hoverByPath(nodePath)}
-          />
+            <div hidden={bridge.activeMode !== 'rules'}>
+              <RulesTab
+                tabUrl={bridge.tabUrl}
+                hostname={bridge.hostname}
+                draftSeed={ruleDraftSeed}
+                onConsumeDraftSeed={handleConsumeDraftSeed}
+                onRunRule={bridge.runRule}
+                onRunSchema={bridge.runSchema}
+                onHighlightSelector={bridge.highlightSelector}
+                onHoverByPath={(nodePath) => void bridge.hoverByPath(nodePath)}
+              />
+            </div>
+          </>
         ) : null}
       </main>
     </div>

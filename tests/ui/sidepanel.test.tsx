@@ -236,4 +236,89 @@ describe('Side Panel UI (StatusStates и RulesTab)', () => {
     expect(onAction).toHaveBeenCalledTimes(1);
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
+
+  it('потребляет draftSeed один раз, сбрасывает preview при смене tabUrl и позволяет добавить второе правило через «Новое правило»', async () => {
+    const onConsumeDraftSeed = vi.fn();
+    const initialPreview: RulePreviewResult = {
+      ruleId: 'r-1',
+      ok: true,
+      totalMatched: 1,
+      truncated: false,
+      items: [{ tag: 'a', value: 'https://example.com/a' }],
+    };
+
+    const seed = {
+      key: 1,
+      name: 'Первое правило',
+      selector: 'a.item',
+      selectorType: 'css' as const,
+      extractor: 'link' as const,
+    };
+
+    await act(async () => {
+      root.render(
+        <RulesTab
+          tabUrl="https://example.com/page-1"
+          hostname="example.com"
+          draftSeed={seed}
+          onConsumeDraftSeed={onConsumeDraftSeed}
+          initialPreview={initialPreview}
+          onRunRule={vi.fn(async () => ({ ok: true as const, data: initialPreview }))}
+          onRunSchema={vi.fn(async () => ({ ok: true as const, data: {} }))}
+          onHighlightSelector={vi.fn(async () => ({ ok: true as const, data: { totalMatched: 1 } }))}
+          onHoverByPath={vi.fn()}
+        />,
+      );
+    });
+
+    expect(onConsumeDraftSeed).toHaveBeenCalledTimes(1);
+    const selectorInput = container.querySelector('#scope-rule-selector') as HTMLInputElement;
+    expect(selectorInput.value).toBe('a.item');
+    expect(container.textContent).toContain('https://example.com/a');
+
+    // Сохраняем первое правило в схему
+    const saveBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Сохранить в схему'),
+    );
+    await act(async () => {
+      saveBtn?.click();
+    });
+    expect(container.textContent).toContain('1 прав.');
+
+    // Нажимаем «Новое правило», вводим второй селектор и сохраняем в ту же схему
+    const newRuleBtn = Array.from(container.querySelectorAll('button')).find((b) =>
+      b.textContent?.includes('Новое правило'),
+    );
+    await act(async () => {
+      newRuleBtn?.click();
+    });
+    expect(selectorInput.value).toBe('');
+
+    const inputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+    await act(async () => {
+      inputSetter?.call(selectorInput, 'h1.title');
+      selectorInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => {
+      saveBtn?.click();
+    });
+    expect(container.textContent).toContain('2 прав.');
+
+    // При смене tabUrl на другой домен preview сбрасывается
+    await act(async () => {
+      root.render(
+        <RulesTab
+          tabUrl="https://other-site.org/home"
+          hostname="other-site.org"
+          draftSeed={null}
+          onConsumeDraftSeed={onConsumeDraftSeed}
+          onRunRule={vi.fn(async () => ({ ok: true as const, data: initialPreview }))}
+          onRunSchema={vi.fn(async () => ({ ok: true as const, data: {} }))}
+          onHighlightSelector={vi.fn(async () => ({ ok: true as const, data: { totalMatched: 1 } }))}
+          onHoverByPath={vi.fn()}
+        />,
+      );
+    });
+    expect(container.textContent).not.toContain('https://example.com/a');
+  });
 });

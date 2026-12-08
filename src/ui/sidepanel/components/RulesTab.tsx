@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ChangeEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ChangeEvent } from 'react';
 import {
   parseExtractionSchemaJson,
   serializeExtractionSchema,
@@ -7,6 +7,7 @@ import {
   deleteSchema,
   listSchemas,
   listSchemasForUrl,
+  matchesDomainPattern,
   saveSchema,
 } from '../../../shared/storage';
 import type {
@@ -35,6 +36,7 @@ export interface RulesTabProps {
   tabUrl: string;
   hostname: string;
   draftSeed?: RuleDraftSeed | null;
+  onConsumeDraftSeed?: () => void;
   initialPreview?: RulePreviewResult | null;
   onRunRule: (rule: ExtractionRule) => Promise<ScopeResponse<RulePreviewResult>>;
   onRunSchema: (
@@ -173,6 +175,7 @@ export function RulesTab({
   tabUrl,
   hostname,
   draftSeed,
+  onConsumeDraftSeed,
   initialPreview = null,
   onRunRule,
   onRunSchema,
@@ -213,11 +216,20 @@ export function RulesTab({
   const [importText, setImportText] = useState<string>('');
   const [importErrors, setImportErrors] = useState<string[]>([]);
 
-  // Применяем черновик правила из InspectTab / DiscoverTab
+  const lastAppliedSeedKeyRef = useRef<number | null>(null);
+  const prevTabUrlRef = useRef<string>(tabUrl);
+  const schemasRef = useRef<ExtractionSchema[]>(schemas);
+  const activeSchemaIdRef = useRef<string | null>(activeSchemaId);
+
+  schemasRef.current = schemas;
+  activeSchemaIdRef.current = activeSchemaId;
+
+  // Применяем черновик правила из InspectTab / DiscoverTab строго один раз и очищаем seed
   useEffect(() => {
-    if (!draftSeed) {
+    if (!draftSeed || lastAppliedSeedKeyRef.current === draftSeed.key) {
       return;
     }
+    lastAppliedSeedKeyRef.current = draftSeed.key;
     setRuleId(createEntityId('rule'));
     setName(draftSeed.name || 'Правило из выбора');
     setSelector(draftSeed.selector);
@@ -230,13 +242,46 @@ export function RulesTab({
     setExcludeSelector(draftSeed.excludeSelector ?? '');
     setActionError(null);
     setActionSuccess(null);
-  }, [draftSeed]);
+    onConsumeDraftSeed?.();
+  }, [draftSeed, onConsumeDraftSeed]);
+
+  // При смене URL вкладки сбрасываем устаревший предпросмотр и активную схему, если она не подходит к новому домену
+  useEffect(() => {
+    if (prevTabUrlRef.current === tabUrl) {
+      return;
+    }
+    prevTabUrlRef.current = tabUrl;
+    setPreview(null);
+    setSchemaPreview(null);
+    setActionError(null);
+    setActionSuccess(null);
+
+    const currentActiveId = activeSchemaIdRef.current;
+    if (currentActiveId) {
+      const currentSchema = schemasRef.current.find((item) => item.id === currentActiveId);
+      if (!currentSchema || !matchesDomainPattern(tabUrl, currentSchema.domainPattern)) {
+        setActiveSchemaId(null);
+      }
+    }
+  }, [tabUrl]);
 
   useEffect(() => {
     if (hostname && !activeSchemaId) {
       setSchemaName(`Схема для ${hostname}`);
     }
   }, [hostname, activeSchemaId]);
+
+  const handleNewRule = useCallback(() => {
+    setRuleId(createEntityId('rule'));
+    setName('Новое правило');
+    setSelector('');
+    setAttributeName('');
+    setScopeSelector('');
+    setExcludeSelector('');
+    setPreview(null);
+    setActionError(null);
+    setActionSuccess(null);
+  }, []);
 
   const reloadSchemas = useCallback(async () => {
     try {
@@ -486,7 +531,14 @@ export function RulesTab({
       <section className="scope-card" aria-label="Конструктор правила">
         <div className="scope-section-head">
           <h2 className="scope-section-title">Конструктор правила</h2>
-          <div className="scope-row" role="group" aria-label="Тип селектора">
+          <div className="scope-row" role="group" aria-label="Тип селектора и сброс">
+            <button
+              type="button"
+              className="scope-btn scope-btn--sm scope-btn--ghost"
+              onClick={handleNewRule}
+            >
+              Новое правило
+            </button>
             <button
               type="button"
               className={`scope-btn scope-btn--sm ${selectorType === 'css' ? 'scope-btn--active' : ''}`}
